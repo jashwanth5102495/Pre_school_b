@@ -16,7 +16,10 @@ export function errorHandler(
       field: e.path.join('.'),
       message: e.message,
     }));
-    return errorResponse(res, 'Validation failed for request data', 400, 'VALIDATION_ERROR', formattedErrors);
+    const summary = formattedErrors
+      .map((e) => (e.field ? `${e.field}: ${e.message}` : e.message))
+      .join(' | ');
+    return errorResponse(res, summary || 'Validation failed for request data', 400, 'VALIDATION_ERROR', formattedErrors);
   }
 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {

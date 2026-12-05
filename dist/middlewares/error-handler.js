@@ -11,7 +11,10 @@ function errorHandler(err, req, res, next) {
             field: e.path.join('.'),
             message: e.message,
         }));
-        return (0, response_1.errorResponse)(res, 'Validation failed for request data', 400, 'VALIDATION_ERROR', formattedErrors);
+        const summary = formattedErrors
+            .map((e) => (e.field ? `${e.field}: ${e.message}` : e.message))
+            .join(' | ');
+        return (0, response_1.errorResponse)(res, summary || 'Validation failed for request data', 400, 'VALIDATION_ERROR', formattedErrors);
     }
     if (err instanceof client_1.Prisma.PrismaClientKnownRequestError) {
         if (err.code === 'P2002') {
