@@ -13,7 +13,7 @@ function initializeSockets(server) {
     const allowedOrigins = env_1.env.CORS_ORIGINS.split(',').map((o) => o.trim());
     io = new socket_io_1.Server(server, {
         cors: {
-            origin: allowedOrigins,
+            origin: '*',
             credentials: true,
         },
     });

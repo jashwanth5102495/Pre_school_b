@@ -24,7 +24,16 @@ function checkConnection(port: number, host = '127.0.0.1'): Promise<boolean> {
 
 export async function ensurePostgresRunning() {
   // In production or when deploying to Railway / external Postgres, skip embedded postgres
-  if (process.env.NODE_ENV === 'production' || process.env.SKIP_EMBEDDED_PG === 'true') {
+  const dbUrl = process.env.DATABASE_URL || '';
+  const isExternalDb =
+    Boolean(dbUrl) && !dbUrl.includes('127.0.0.1:5433') && !dbUrl.includes('localhost:5433');
+
+  if (
+    process.env.NODE_ENV === 'production' ||
+    process.env.SKIP_EMBEDDED_PG === 'true' ||
+    Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID) ||
+    isExternalDb
+  ) {
     return;
   }
 

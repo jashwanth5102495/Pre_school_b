@@ -1,14 +1,15 @@
 import { z } from 'zod';
 
-export const loginSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .min(1, 'Email is required')
-    .email('Please enter a valid email address'),
-  password: z.string().min(1, 'Password is required'),
-});
+export const loginSchema = z
+  .object({
+    email: z.string().trim().min(1, 'User ID or Email is required').optional(),
+    userId: z.string().trim().min(1, 'User ID or Email is required').optional(),
+    password: z.string().min(1, 'Password is required'),
+  })
+  .refine((data) => Boolean((data.userId || data.email || '').trim()), {
+    message: 'Please enter a valid User ID or Email address',
+    path: ['email'],
+  });
 
 export const forgotPasswordSchema = z.object({
   email: z

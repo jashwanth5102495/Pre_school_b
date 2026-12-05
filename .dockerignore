@@ -1,0 +1,8 @@
+node_modules
+dist
+.embedded-pg-data
+.env
+.git
+*.log
+uploads
+coverage

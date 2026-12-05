@@ -13,9 +13,9 @@ const client_1 = require("@prisma/client");
 class AuthService {
     async login(email, password, ipAddress, userAgent) {
         const normalizedEmail = email.toLowerCase().trim();
-        // 1. Check PlatformUser
-        const platformUser = await database_1.prisma.platformUser.findUnique({
-            where: { email: normalizedEmail },
+        // 1. Check PlatformUser (case-insensitive for resilience)
+        const platformUser = await database_1.prisma.platformUser.findFirst({
+            where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
         });
         if (platformUser) {
             if (platformUser.status !== client_1.UserStatus.ACTIVE) {
@@ -71,9 +71,13 @@ class AuthService {
                 refreshToken,
             };
         }
-        // 2. Check SchoolUser
-        const schoolUser = await database_1.prisma.schoolUser.findFirst({
-            where: { email: normalizedEmail },
+        // 2. Check SchoolUser by email OR Teacher User ID (teacherCode, e.g. OAK-TCH-001)
+        let schoolUser = await database_1.prisma.schoolUser.findFirst({
+            where: {
+                email: { equals: normalizedEmail, mode: 'insensitive' },
+                status: { not: client_1.UserStatus.SUSPENDED },
+                school: { status: { not: client_1.SchoolStatus.SUSPENDED } },
+            },
             include: {
                 school: {
                     select: { id: true, name: true, schoolId: true, status: true },
@@ -82,19 +86,51 @@ class AuthService {
                     select: { id: true, teacherCode: true, designation: true },
                 },
             },
+            orderBy: [
+                { lastLoginAt: 'desc' },
+                { createdAt: 'desc' },
+            ],
         });
+        if (!schoolUser && !normalizedEmail.includes('@')) {
+            schoolUser = await database_1.prisma.schoolUser.findFirst({
+                where: {
+                    teacherProfile: {
+                        teacherCode: { equals: email.trim(), mode: 'insensitive' },
+                    },
+                    status: { not: client_1.UserStatus.SUSPENDED },
+                    school: { status: { not: client_1.SchoolStatus.SUSPENDED } },
+                },
+                include: {
+                    school: {
+                        select: { id: true, name: true, schoolId: true, status: true },
+                    },
+                    teacherProfile: {
+                        select: { id: true, teacherCode: true, designation: true },
+                    },
+                },
+                orderBy: [
+                    { lastLoginAt: 'desc' },
+                    { createdAt: 'desc' },
+                ],
+            });
+        }
         if (!schoolUser) {
-            throw new Error('Invalid email or password.');
+            throw new Error('Invalid User ID / email or password.');
         }
         if (schoolUser.school.status === client_1.SchoolStatus.SUSPENDED) {
             throw new Error('Your school account is currently suspended. Please contact platform support.');
         }
-        if (schoolUser.status !== client_1.UserStatus.ACTIVE) {
-            throw new Error('Your account is pending activation or suspended.');
-        }
         const isMatch = await bcryptjs_1.default.compare(password, schoolUser.passwordHash);
         if (!isMatch) {
             throw new Error('Invalid email or password.');
+        }
+        // Auto-activate pending users (e.g. freshly created faculty or staff) on first login
+        if (schoolUser.status === client_1.UserStatus.PENDING) {
+            await database_1.prisma.schoolUser.update({
+                where: { id: schoolUser.id },
+                data: { status: client_1.UserStatus.ACTIVE },
+            });
+            schoolUser.status = client_1.UserStatus.ACTIVE;
         }
         const tokenFamily = crypto_1.default.randomUUID();
         const payload = {

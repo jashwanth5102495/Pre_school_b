@@ -27,6 +27,15 @@ function checkConnection(port, host = '127.0.0.1') {
     });
 }
 async function ensurePostgresRunning() {
+    // In production or when deploying to Railway / external Postgres, skip embedded postgres
+    const dbUrl = process.env.DATABASE_URL || '';
+    const isExternalDb = Boolean(dbUrl) && !dbUrl.includes('127.0.0.1:5433') && !dbUrl.includes('localhost:5433');
+    if (process.env.NODE_ENV === 'production' ||
+        process.env.SKIP_EMBEDDED_PG === 'true' ||
+        Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID) ||
+        isExternalDb) {
+        return;
+    }
     const port = parseInt(process.env.EMBEDDED_POSTGRES_PORT || '5433', 10);
     const isOnline = await checkConnection(port);
     if (isOnline) {

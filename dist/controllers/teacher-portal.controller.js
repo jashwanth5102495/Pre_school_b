@@ -32,10 +32,15 @@ class TeacherPortalController {
         try {
             const teacherId = await this.getTeacherId(req);
             const classId = req.query.classId;
-            const sectionId = req.query.sectionId;
+            let sectionId = req.query.sectionId;
             const date = req.query.date;
-            if (!classId || !sectionId) {
-                return (0, response_1.errorResponse)(res, 'classId and sectionId are required', 400);
+            if (!classId) {
+                return (0, response_1.errorResponse)(res, 'classId is required', 400);
+            }
+            // Auto-resolve sectionId if missing or invalid
+            if (!sectionId || sectionId === 'null' || sectionId === 'undefined' || sectionId === '') {
+                const sec = await teacher_portal_service_1.teacherPortalService.getDefaultSectionForClass(req.tenantId, classId);
+                sectionId = sec?.id || '';
             }
             const session = await teacher_portal_service_1.teacherPortalService.getAttendanceSession(req.tenantId, teacherId, {
                 classId,
@@ -51,7 +56,12 @@ class TeacherPortalController {
     async markAttendance(req, res) {
         try {
             const teacherId = await this.getTeacherId(req);
-            const result = await teacher_portal_service_1.teacherPortalService.markAttendance(req.tenantId, teacherId, req.body);
+            const body = { ...req.body };
+            if (!body.sectionId && body.classId) {
+                const sec = await teacher_portal_service_1.teacherPortalService.getDefaultSectionForClass(req.tenantId, body.classId);
+                body.sectionId = sec?.id || '';
+            }
+            const result = await teacher_portal_service_1.teacherPortalService.markAttendance(req.tenantId, teacherId, body);
             return (0, response_1.successResponse)(res, result, 'Attendance marked successfully', 201);
         }
         catch (error) {

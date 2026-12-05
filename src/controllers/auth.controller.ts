@@ -7,10 +7,11 @@ export class AuthController {
   async login(req: Request, res: Response, next: NextFunction) {
     try {
       const validated = loginSchema.parse(req.body);
+      const loginIdentifier = (validated.userId || validated.email || '').trim();
       const ipAddress = req.ip || req.socket.remoteAddress;
       const userAgent = req.headers['user-agent'];
 
-      const result = await authService.login(validated.email, validated.password, ipAddress, userAgent);
+      const result = await authService.login(loginIdentifier, validated.password, ipAddress, userAgent);
 
       // Set HttpOnly refresh token cookie (cross-site compatible for deployed frontends)
       const isProd = process.env.NODE_ENV === 'production';

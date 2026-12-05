@@ -81,8 +81,8 @@ export class AuthService {
       };
     }
 
-    // 2. Check SchoolUser (case-insensitive and prioritizing active tenant accounts)
-    const schoolUser = await prisma.schoolUser.findFirst({
+    // 2. Check SchoolUser by email OR Teacher User ID (teacherCode, e.g. OAK-TCH-001)
+    let schoolUser = await prisma.schoolUser.findFirst({
       where: {
         email: { equals: normalizedEmail, mode: 'insensitive' },
         status: { not: UserStatus.SUSPENDED },
@@ -102,8 +102,32 @@ export class AuthService {
       ],
     });
 
+    if (!schoolUser && !normalizedEmail.includes('@')) {
+      schoolUser = await prisma.schoolUser.findFirst({
+        where: {
+          teacherProfile: {
+            teacherCode: { equals: email.trim(), mode: 'insensitive' },
+          },
+          status: { not: UserStatus.SUSPENDED },
+          school: { status: { not: SchoolStatus.SUSPENDED } },
+        },
+        include: {
+          school: {
+            select: { id: true, name: true, schoolId: true, status: true },
+          },
+          teacherProfile: {
+            select: { id: true, teacherCode: true, designation: true },
+          },
+        },
+        orderBy: [
+          { lastLoginAt: 'desc' },
+          { createdAt: 'desc' },
+        ],
+      });
+    }
+
     if (!schoolUser) {
-      throw new Error('Invalid email or password.');
+      throw new Error('Invalid User ID / email or password.');
     }
 
     if (schoolUser.school.status === SchoolStatus.SUSPENDED) {

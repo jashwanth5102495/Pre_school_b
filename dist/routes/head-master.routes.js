@@ -7,8 +7,8 @@ const tenant_1 = require("../middlewares/tenant");
 const rbac_1 = require("../middlewares/rbac");
 const client_1 = require("@prisma/client");
 const router = (0, express_1.Router)();
-// Head Master & School Admin can access Head Master routes
-router.use(auth_1.authenticate, tenant_1.enforceTenantContext, (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.SCHOOL_ADMIN));
+// Head Master, School Admin, and Office Admin can access academic operations
+router.use(auth_1.authenticate, tenant_1.enforceTenantContext, (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.OFFICE_ADMIN));
 router.get('/dashboard', (req, res) => head_master_controller_1.headMasterController.getDashboard(req, res));
 // Leaves
 router.get('/leaves', (req, res) => head_master_controller_1.headMasterController.getLeaveApplications(req, res));

@@ -8,14 +8,16 @@ class AuthController {
     async login(req, res, next) {
         try {
             const validated = auth_validator_1.loginSchema.parse(req.body);
+            const loginIdentifier = (validated.userId || validated.email || '').trim();
             const ipAddress = req.ip || req.socket.remoteAddress;
             const userAgent = req.headers['user-agent'];
-            const result = await auth_service_1.authService.login(validated.email, validated.password, ipAddress, userAgent);
-            // Set HttpOnly refresh token cookie
+            const result = await auth_service_1.authService.login(loginIdentifier, validated.password, ipAddress, userAgent);
+            // Set HttpOnly refresh token cookie (cross-site compatible for deployed frontends)
+            const isProd = process.env.NODE_ENV === 'production';
             res.cookie('refreshToken', result.refreshToken, {
                 httpOnly: true,
-                secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax',
+                secure: isProd,
+                sameSite: isProd ? 'none' : 'lax',
                 maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
             });
             return (0, response_1.successResponse)(res, result, 'Login successful');
@@ -33,10 +35,11 @@ class AuthController {
                 return (0, response_1.errorResponse)(res, 'Refresh token missing', 401, 'TOKEN_MISSING');
             }
             const result = await auth_service_1.authService.rotateRefreshToken(token);
+            const isProd = process.env.NODE_ENV === 'production';
             res.cookie('refreshToken', result.refreshToken, {
                 httpOnly: true,
-                secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax',
+                secure: isProd,
+                sameSite: isProd ? 'none' : 'lax',
                 maxAge: 7 * 24 * 60 * 60 * 1000,
             });
             return (0, response_1.successResponse)(res, result, 'Token refreshed successfully');

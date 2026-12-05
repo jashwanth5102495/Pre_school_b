@@ -390,6 +390,11 @@ class SchoolService {
     async archiveSchool(id, actorId, actorEmail) {
         return this.updateSchoolStatus(id, client_1.SchoolStatus.ARCHIVED, 'School archived by Super Admin', actorId, actorEmail);
     }
+    async deleteSchool(id, actorId, actorEmail) {
+        return database_1.prisma.school.delete({
+            where: { id },
+        });
+    }
 }
 exports.SchoolService = SchoolService;
 exports.schoolService = new SchoolService();

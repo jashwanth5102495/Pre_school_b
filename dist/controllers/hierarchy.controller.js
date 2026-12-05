@@ -45,6 +45,82 @@ class HierarchyController {
             return (0, response_1.errorResponse)(res, error.message || 'Failed to delete hierarchy member', 400);
         }
     }
+    async createClass(req, res, next) {
+        try {
+            const schoolId = (req.body.schoolId || req.tenantId || req.user?.schoolId);
+            const created = await hierarchy_service_1.hierarchyService.createClass(schoolId, req.body, req.user);
+            return (0, response_1.successResponse)(res, created, 'Academic class created in hierarchy', 201);
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to create academic class', 400);
+        }
+    }
+    async createSection(req, res, next) {
+        try {
+            const schoolId = (req.body.schoolId || req.tenantId || req.user?.schoolId);
+            const created = await hierarchy_service_1.hierarchyService.createSection(schoolId, req.body, req.user);
+            return (0, response_1.successResponse)(res, created, 'Section created successfully', 201);
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to create section', 400);
+        }
+    }
+    async deleteClass(req, res, next) {
+        try {
+            const schoolId = (req.query.schoolId || req.tenantId || req.user?.schoolId);
+            const classId = req.params.id;
+            await hierarchy_service_1.hierarchyService.deleteClass(schoolId, classId);
+            return (0, response_1.successResponse)(res, null, 'Class removed from hierarchy');
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to delete class', 400);
+        }
+    }
+    async allocateTeacher(req, res, next) {
+        try {
+            const schoolId = (req.body.schoolId || req.tenantId || req.user?.schoolId);
+            const allocation = await hierarchy_service_1.hierarchyService.allocateTeacher(schoolId, req.body, req.user);
+            return (0, response_1.successResponse)(res, allocation, 'Teacher connected to class successfully', 201);
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to allocate teacher to class', 400);
+        }
+    }
+    async deleteAllocation(req, res, next) {
+        try {
+            const schoolId = (req.query.schoolId || req.tenantId || req.user?.schoolId);
+            const allocationId = req.params.id;
+            await hierarchy_service_1.hierarchyService.deleteAllocation(schoolId, allocationId);
+            return (0, response_1.successResponse)(res, null, 'Teacher allocation removed');
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to remove allocation', 400);
+        }
+    }
+    async addSubjectToClass(req, res, next) {
+        try {
+            const schoolId = (req.body.schoolId || req.tenantId || req.user?.schoolId);
+            const classId = req.params.id;
+            const subjectId = req.body.subjectId;
+            const cs = await hierarchy_service_1.hierarchyService.addSubjectToClass(schoolId, classId, subjectId);
+            return (0, response_1.successResponse)(res, cs, 'Subject added to class endpoint', 201);
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to add subject to class', 400);
+        }
+    }
+    async removeSubjectFromClass(req, res, next) {
+        try {
+            const schoolId = (req.query.schoolId || req.tenantId || req.user?.schoolId);
+            const classId = req.params.id;
+            const subjectId = req.params.subjectId;
+            await hierarchy_service_1.hierarchyService.removeSubjectFromClass(schoolId, classId, subjectId);
+            return (0, response_1.successResponse)(res, null, 'Subject removed from class');
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to remove subject from class', 400);
+        }
+    }
 }
 exports.HierarchyController = HierarchyController;
 exports.hierarchyController = new HierarchyController();

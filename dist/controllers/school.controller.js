@@ -107,6 +107,18 @@ class SchoolController {
             return (0, response_1.errorResponse)(res, err.message, 400, 'ARCHIVE_FAILED');
         }
     }
+    async deleteSchool(req, res, next) {
+        try {
+            const actorId = req.user.userId;
+            const actorEmail = req.user.email;
+            const schoolId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+            const result = await school_service_1.schoolService.deleteSchool(schoolId, actorId, actorEmail);
+            return (0, response_1.successResponse)(res, result, 'School successfully deleted');
+        }
+        catch (err) {
+            return (0, response_1.errorResponse)(res, err.message, 400, 'DELETE_FAILED');
+        }
+    }
 }
 exports.SchoolController = SchoolController;
 exports.schoolController = new SchoolController();

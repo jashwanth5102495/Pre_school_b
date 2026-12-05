@@ -69,8 +69,9 @@ app.use(cookieParser());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Static file serving for uploads fallback
+// Static file serving for uploads and downloads
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+app.use('/downloads', express.static(path.resolve(process.cwd(), 'public/downloads')));
 
 // Frontend production static build resolution (supports Railway/Render single-service deployment)
 const candidateDistPaths = [
@@ -128,6 +129,31 @@ app.use('/api/v1/school/teacher', teacherPortalRoutes);
 
 // Mount Hierarchy Tree API Routes (Synchronized across all roles)
 app.use('/api/v1/hierarchy', hierarchyRoutes);
+
+// Direct Android Teacher APK Download Endpoint
+app.get('/api/v1/download/apk', (req, res) => {
+  const apkCandidatePaths = [
+    path.resolve(process.cwd(), '../mobile-app/SmartEdu-Teacher.apk'),
+    path.resolve(process.cwd(), '../mobile-app/android/app/build/outputs/apk/release/app-release.apk'),
+    path.resolve(process.cwd(), '../mobile-app/android/app/build/outputs/apk/debug/app-debug.apk'),
+    path.resolve(process.cwd(), '../frontend/android/app/build/outputs/apk/debug/app-debug.apk'),
+    path.resolve(process.cwd(), 'frontend/android/app/build/outputs/apk/debug/app-debug.apk'),
+    path.resolve(process.cwd(), '../frontend/public/downloads/SmartEdu-Teacher.apk'),
+    path.resolve(process.cwd(), 'public/downloads/SmartEdu-Teacher.apk'),
+  ];
+  const foundApk = apkCandidatePaths.find((p) => fs.existsSync(p));
+  if (foundApk) {
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    return res.download(foundApk, 'SmartEdu-Teacher.apk');
+  }
+  return res.status(404).json({
+    success: false,
+    error: {
+      code: 'APK_NOT_FOUND',
+      message: 'APK build is in progress or not found. Please try again in a few moments.',
+    },
+  });
+});
 
 // Centralized Error Handler
 app.use(errorHandler);

@@ -31,8 +31,8 @@ async function bootstrap() {
     const server = http.createServer(app);
     initializeSockets(server);
 
-    const PORT = env.PORT || 5000;
-    server.listen(PORT, () => {
+    const PORT = Number(env.PORT) || 5000;
+    server.listen(PORT, '0.0.0.0', () => {
       console.log(`=======================================================`);
       console.log(`🚀 Multi-Tenant School SaaS Backend running on port ${PORT}`);
       console.log(`📡 Health Check: http://localhost:${PORT}/api/v1/health`);

@@ -11,6 +11,7 @@ const morgan_1 = __importDefault(require("morgan"));
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
 const swagger_ui_express_1 = __importDefault(require("swagger-ui-express"));
 const path_1 = __importDefault(require("path"));
+const fs_1 = __importDefault(require("fs"));
 const env_1 = require("./config/env");
 const error_handler_1 = require("./middlewares/error-handler");
 // Route imports
@@ -26,25 +27,29 @@ const office_admin_routes_1 = __importDefault(require("./routes/office-admin.rou
 const teacher_portal_routes_1 = __importDefault(require("./routes/teacher-portal.routes"));
 const hierarchy_routes_1 = __importDefault(require("./routes/hierarchy.routes"));
 const app = (0, express_1.default)();
+// Trust reverse proxy (Cloudflare, Railway, Render, Vercel, Docker, Nginx)
+// Essential for rate-limiting, secure cookies, and accurate client IP logging
+app.set('trust proxy', 1);
 // Security Middlewares
 app.use((0, helmet_1.default)());
 const allowedOrigins = env_1.env.CORS_ORIGINS.split(',').map((o) => o.trim());
 app.use((0, cors_1.default)({
     origin: (origin, callback) => {
-        // Allow requests with no origin (like mobile apps, curl, postman) or if origin is in allowlist
-        if (!origin || allowedOrigins.includes(origin)) {
-            callback(null, true);
-        }
-        else {
-            callback(null, true); // Permissive in development
-        }
+        // Allow all origins dynamically in deployment or development
+        callback(null, true);
     },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
 }));
-// Rate Limiting (100 requests per 15 minutes per IP for general endpoints)
+// High-capacity Rate Limiter (5,000 requests per 15 minutes) to prevent accidental throttling during testing
 const apiLimiter = (0, express_rate_limit_1.default)({
     windowMs: 15 * 60 * 1000,
-    max: 200,
+    max: 5000,
+    skip: (req) => {
+        // Never throttle health check or authentication endpoints
+        return req.path.includes('/health') || req.path.includes('/auth/login') || req.path.includes('/auth/refresh');
+    },
     message: {
         success: false,
         error: {
@@ -60,8 +65,21 @@ app.use('/api/', apiLimiter);
 app.use((0, cookie_parser_1.default)());
 app.use(express_1.default.json({ limit: '10mb' }));
 app.use(express_1.default.urlencoded({ extended: true, limit: '10mb' }));
-// Static file serving for uploads fallback
+// Static file serving for uploads and downloads
 app.use('/uploads', express_1.default.static(path_1.default.resolve(process.cwd(), 'uploads')));
+app.use('/downloads', express_1.default.static(path_1.default.resolve(process.cwd(), 'public/downloads')));
+// Frontend production static build resolution (supports Railway/Render single-service deployment)
+const candidateDistPaths = [
+    path_1.default.resolve(process.cwd(), '../frontend/dist'),
+    path_1.default.resolve(process.cwd(), 'frontend/dist'),
+    path_1.default.resolve(__dirname, '../../frontend/dist'),
+    path_1.default.resolve(__dirname, '../../../frontend/dist'),
+];
+const resolvedFrontendDist = candidateDistPaths.find((p) => fs_1.default.existsSync(path_1.default.join(p, 'index.html')));
+if (resolvedFrontendDist) {
+    console.log(`[Static] Serving frontend production build from ${resolvedFrontendDist}`);
+    app.use(express_1.default.static(resolvedFrontendDist));
+}
 if (env_1.env.NODE_ENV !== 'test') {
     app.use((0, morgan_1.default)('dev'));
 }
@@ -99,6 +117,39 @@ app.use('/api/v1/school/office', office_admin_routes_1.default);
 app.use('/api/v1/school/teacher', teacher_portal_routes_1.default);
 // Mount Hierarchy Tree API Routes (Synchronized across all roles)
 app.use('/api/v1/hierarchy', hierarchy_routes_1.default);
+// Direct Android Teacher APK Download Endpoint
+app.get('/api/v1/download/apk', (req, res) => {
+    const apkCandidatePaths = [
+        path_1.default.resolve(process.cwd(), '../mobile-app/SmartEdu-Teacher.apk'),
+        path_1.default.resolve(process.cwd(), '../mobile-app/android/app/build/outputs/apk/release/app-release.apk'),
+        path_1.default.resolve(process.cwd(), '../mobile-app/android/app/build/outputs/apk/debug/app-debug.apk'),
+        path_1.default.resolve(process.cwd(), '../frontend/android/app/build/outputs/apk/debug/app-debug.apk'),
+        path_1.default.resolve(process.cwd(), 'frontend/android/app/build/outputs/apk/debug/app-debug.apk'),
+        path_1.default.resolve(process.cwd(), '../frontend/public/downloads/SmartEdu-Teacher.apk'),
+        path_1.default.resolve(process.cwd(), 'public/downloads/SmartEdu-Teacher.apk'),
+    ];
+    const foundApk = apkCandidatePaths.find((p) => fs_1.default.existsSync(p));
+    if (foundApk) {
+        res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+        return res.download(foundApk, 'SmartEdu-Teacher.apk');
+    }
+    return res.status(404).json({
+        success: false,
+        error: {
+            code: 'APK_NOT_FOUND',
+            message: 'APK build is in progress or not found. Please try again in a few moments.',
+        },
+    });
+});
 // Centralized Error Handler
 app.use(error_handler_1.errorHandler);
+// SPA catch-all fallback: Serve frontend index.html for any client-side route
+if (resolvedFrontendDist) {
+    app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/api-docs')) {
+            return next();
+        }
+        res.sendFile(path_1.default.join(resolvedFrontendDist, 'index.html'));
+    });
+}
 exports.default = app;
