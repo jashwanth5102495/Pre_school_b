@@ -83,6 +83,16 @@ export class SchoolAdminController {
     }
   }
 
+  async resetStaffPassword(req: Request, res: Response) {
+    try {
+      const userId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const result = await schoolAdminService.resetStaffPassword(req.tenantId!, userId, req.body?.password || '');
+      return successResponse(res, result, 'Password reset successfully');
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to reset staff password', 400);
+    }
+  }
+
   async getClasses(req: Request, res: Response) {
     try {
       const classes = await schoolAdminService.getClasses(req.tenantId!);

@@ -32,6 +32,15 @@ export class TeacherPortalController {
     }
   }
 
+  async addStudentToClass(req: Request, res: Response) {
+    try {
+      const student = await teacherPortalService.addStudentToClass(req.tenantId!, req.body);
+      return successResponse(res, student, 'Student added to class successfully', 201);
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to add student to class', 400);
+    }
+  }
+
   async getAttendanceSession(req: Request, res: Response) {
     try {
       const teacherId = await this.getTeacherId(req);

@@ -13,14 +13,15 @@ router.get('/dashboard', (req, res) => head_master_controller_1.headMasterContro
 // Leaves
 router.get('/leaves', (req, res) => head_master_controller_1.headMasterController.getLeaveApplications(req, res));
 router.put('/leaves/:id', (req, res) => head_master_controller_1.headMasterController.reviewLeave(req, res));
-// Classes & Sections
+// Classes & Sections (read by school leadership & office; School Admin & Office Admin can create/delete classes & sections)
 router.get('/classes', (req, res) => head_master_controller_1.headMasterController.getClassesAndSections(req, res));
-router.post('/classes', (req, res) => head_master_controller_1.headMasterController.createClass(req, res));
-router.post('/sections', (req, res) => head_master_controller_1.headMasterController.createSection(req, res));
-// Teacher Allocations
+router.post('/classes', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.OFFICE_ADMIN, client_1.SchoolRole.SCHOOL_ADMIN), (req, res) => head_master_controller_1.headMasterController.createClass(req, res));
+router.delete('/classes/:id', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.OFFICE_ADMIN, client_1.SchoolRole.SCHOOL_ADMIN), (req, res) => head_master_controller_1.headMasterController.deleteClass(req, res));
+router.post('/sections', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.OFFICE_ADMIN, client_1.SchoolRole.SCHOOL_ADMIN), (req, res) => head_master_controller_1.headMasterController.createSection(req, res));
+// Teacher Allocations (ONLY Principal & HOD can allot teachers to classes)
 router.get('/allocations', (req, res) => head_master_controller_1.headMasterController.getAllocations(req, res));
-router.post('/allocations', (req, res) => head_master_controller_1.headMasterController.createAllocation(req, res));
-router.delete('/allocations/:id', (req, res) => head_master_controller_1.headMasterController.deleteAllocation(req, res));
+router.post('/allocations', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER), (req, res) => head_master_controller_1.headMasterController.createAllocation(req, res));
+router.delete('/allocations/:id', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER), (req, res) => head_master_controller_1.headMasterController.deleteAllocation(req, res));
 // Timetable
 router.get('/timetable', (req, res) => head_master_controller_1.headMasterController.getTimetable(req, res));
 router.post('/timetable', (req, res) => head_master_controller_1.headMasterController.createTimetablePeriod(req, res));

@@ -56,6 +56,16 @@ export class HeadMasterController {
     }
   }
 
+  async deleteClass(req: Request, res: Response) {
+    try {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      await headMasterService.deleteClass(req.tenantId!, id, req.user);
+      return successResponse(res, null, 'Class deleted successfully');
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to delete class', 400);
+    }
+  }
+
   async createSection(req: Request, res: Response) {
     try {
       const created = await headMasterService.createSection(req.tenantId!, req.body);

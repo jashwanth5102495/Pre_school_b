@@ -7,78 +7,8 @@ exports.hierarchyService = exports.HierarchyService = void 0;
 const database_1 = require("../config/database");
 const client_1 = require("@prisma/client");
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
+const parent_portal_service_1 = require("./parent-portal.service");
 class HierarchyService {
-    /**
-     * Helper to ensure standard classes/sections exist for a school so allocations work
-     */
-    async ensureStarterClasses(schoolId) {
-        let existingClasses = await database_1.prisma.schoolClass.findMany({ where: { schoolId } });
-        if (existingClasses.length === 0) {
-            const g10 = await database_1.prisma.schoolClass.create({
-                data: {
-                    schoolId,
-                    name: 'Grade 10',
-                    code: 'G10',
-                    sections: {
-                        create: [
-                            { schoolId, name: 'Section A', capacity: 40 },
-                            { schoolId, name: 'Section B', capacity: 40 },
-                        ],
-                    },
-                },
-                include: { sections: true },
-            });
-            const g9 = await database_1.prisma.schoolClass.create({
-                data: {
-                    schoolId,
-                    name: 'Grade 9',
-                    code: 'G9',
-                    sections: {
-                        create: [{ schoolId, name: 'Section A', capacity: 40 }],
-                    },
-                },
-                include: { sections: true },
-            });
-            existingClasses = [g10, g9];
-        }
-        // Ensure school has standard core subjects
-        let schoolSubjects = await database_1.prisma.subject.findMany({ where: { schoolId } });
-        if (schoolSubjects.length === 0) {
-            const starterDefs = [
-                { name: 'Mathematics', code: 'MATH-101', category: 'CORE' },
-                { name: 'Physics', code: 'PHY-101', category: 'CORE' },
-                { name: 'English Literature', code: 'ENG-101', category: 'LANGUAGE' },
-                { name: 'Chemistry', code: 'CHEM-101', category: 'CORE' },
-                { name: 'Computer Science', code: 'CS-101', category: 'LAB' },
-                { name: 'Social Studies', code: 'SST-101', category: 'CORE' },
-            ];
-            for (const def of starterDefs) {
-                await database_1.prisma.subject.create({
-                    data: { schoolId, ...def },
-                }).catch(() => null);
-            }
-            schoolSubjects = await database_1.prisma.subject.findMany({ where: { schoolId } });
-        }
-        // Ensure every class has classSubjects linked (so class has subject endpoints)
-        for (const cls of existingClasses) {
-            const existingCS = await database_1.prisma.classSubject.findMany({
-                where: { schoolId, classId: cls.id },
-            });
-            if (existingCS.length === 0) {
-                const topSubjects = schoolSubjects.slice(0, 6);
-                for (const sub of topSubjects) {
-                    await database_1.prisma.classSubject.create({
-                        data: {
-                            schoolId,
-                            classId: cls.id,
-                            subjectId: sub.id,
-                        },
-                    }).catch(() => null);
-                }
-            }
-        }
-        return existingClasses;
-    }
     /**
      * Fetch hierarchical tree data tailored to the caller's role and permission scope
      */
@@ -97,14 +27,51 @@ class HierarchyService {
         if (!targetSchoolId) {
             return {
                 schools: [],
-                tree: null,
+                allSchools: [],
+                school: null,
+                principals: [],
+                academics: [],
+                finances: [],
+                teachers: [],
+                students: [],
                 classes: [],
+                subjects: [],
+                permissions: {},
+                metrics: { totalClasses: 0, totalTeachers: 0, totalStudents: 0 },
+                tree: null,
             };
         }
-        // Ensure classes exist for assignment
-        await this.ensureStarterClasses(targetSchoolId);
-        // Fetch school with profile, users, teachers, students, and classes
-        const [school, allSchools, classes, allSubjects] = await Promise.all([
+        // Check if requested school still exists; if deleted, fallback to first remaining active school
+        const existsCheck = await database_1.prisma.school.findUnique({
+            where: { id: targetSchoolId },
+            select: { id: true },
+        });
+        if (!existsCheck && user?.userType !== 'SCHOOL') {
+            const fallbackSchool = await database_1.prisma.school.findFirst({
+                where: { status: { not: 'ARCHIVED' } },
+                orderBy: { createdAt: 'desc' },
+            });
+            targetSchoolId = fallbackSchool?.id;
+            if (!targetSchoolId) {
+                return {
+                    schools: [],
+                    allSchools: [],
+                    school: null,
+                    principals: [],
+                    academics: [],
+                    finances: [],
+                    teachers: [],
+                    students: [],
+                    classes: [],
+                    subjects: [],
+                    permissions: {},
+                    metrics: { totalClasses: 0, totalTeachers: 0, totalStudents: 0 },
+                    tree: null,
+                };
+            }
+        }
+        // Fetch school with profile, users, teachers, students, and classes (real DB data only)
+        let [school, allSchools, classes, allSubjects] = await Promise.all([
             database_1.prisma.school.findUnique({
                 where: { id: targetSchoolId },
                 include: {
@@ -185,7 +152,21 @@ class HierarchyService {
             }),
         ]);
         if (!school) {
-            throw new Error('School not found');
+            return {
+                schools: allSchools,
+                allSchools,
+                school: null,
+                principals: [],
+                academics: [],
+                finances: [],
+                teachers: [],
+                students: [],
+                classes: [],
+                subjects: [],
+                permissions: {},
+                metrics: { totalClasses: 0, totalTeachers: 0, totalStudents: 0 },
+                tree: null,
+            };
         }
         // Categorize School Users
         const principalUsers = school.users.filter((u) => u.role === client_1.SchoolRole.SCHOOL_ADMIN);
@@ -275,9 +256,14 @@ class HierarchyService {
             if (actor.schoolId !== schoolId) {
                 throw new Error('Forbidden: Cannot modify another school tenant');
             }
-            if (actor.role === client_1.SchoolRole.HEAD_MASTER) {
-                if (type !== 'TEACHER' && type !== 'STUDENT') {
-                    throw new Error('Head Master can only manage Teacher Faculty and Students');
+            if (actor.role === client_1.SchoolRole.SCHOOL_ADMIN) {
+                if (type === 'STUDENT') {
+                    throw new Error('Only Teacher Faculty and Office Administrators can add students to a class');
+                }
+            }
+            else if (actor.role === client_1.SchoolRole.HEAD_MASTER) {
+                if (type !== 'TEACHER') {
+                    throw new Error('Head Master / HOD can only manage Teacher Faculty');
                 }
             }
             else if (actor.role === client_1.SchoolRole.OFFICE_ADMIN) {
@@ -287,7 +273,7 @@ class HierarchyService {
             }
             else if (actor.role === client_1.SchoolRole.TEACHER) {
                 if (type !== 'STUDENT') {
-                    throw new Error('Teacher Faculty can only manage Student Profiles');
+                    throw new Error('Teacher Faculty can only add Student Profiles to classes');
                 }
             }
         }
@@ -306,15 +292,15 @@ class HierarchyService {
             let assignedClassId = data.classId || undefined;
             let assignedSectionId = data.sectionId || undefined;
             if (!assignedClassId || !assignedSectionId) {
-                const starter = await this.ensureStarterClasses(schoolId);
-                const primaryClass = starter[0];
+                const primaryClass = await database_1.prisma.schoolClass.findFirst({
+                    where: { schoolId },
+                    include: { sections: { orderBy: { name: 'asc' } } },
+                    orderBy: { code: 'asc' },
+                });
                 if (!assignedClassId && primaryClass)
                     assignedClassId = primaryClass.id;
-                if (!assignedSectionId && primaryClass) {
-                    const section = await database_1.prisma.schoolSection.findFirst({
-                        where: { schoolId, classId: primaryClass.id },
-                    });
-                    assignedSectionId = section?.id || undefined;
+                if (!assignedSectionId && primaryClass?.sections?.[0]) {
+                    assignedSectionId = primaryClass.sections[0].id;
                 }
             }
             const student = await database_1.prisma.student.create({
@@ -335,7 +321,12 @@ class HierarchyService {
                     section: true,
                 },
             });
-            return { type: 'STUDENT', member: student };
+            const parentLink = await (0, parent_portal_service_1.ensureParentAccountForStudent)(schoolId, student);
+            return {
+                type: 'STUDENT',
+                member: student,
+                parentCredentials: parentLink?.generatedCredentials || null,
+            };
         }
         // 3. Staff / Teacher Creation
         const email = data.email?.toLowerCase().trim();
@@ -347,7 +338,8 @@ class HierarchyService {
         if (existingUser) {
             throw new Error(`A user with email ${email} already exists in this school.`);
         }
-        const passwordHash = await bcryptjs_1.default.hash(data.password || 'Staff@2026!', 12);
+        const rawPassword = data.password || 'Staff@2026!';
+        const passwordHash = await bcryptjs_1.default.hash(rawPassword, 12);
         const fullName = data.fullName || `${data.firstName || ''} ${data.lastName || ''}`.trim() || 'Staff Member';
         const schoolRole = type;
         const user = await database_1.prisma.schoolUser.create({
@@ -363,8 +355,13 @@ class HierarchyService {
         });
         // If teacher, also create Teacher table profile
         if (type === 'TEACHER') {
+            const schoolRecord = await database_1.prisma.school.findUnique({
+                where: { id: schoolId },
+                select: { code: true },
+            });
+            const prefix = (schoolRecord?.code || 'SCH').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'TCH';
             const teacherCount = await database_1.prisma.teacher.count({ where: { schoolId } });
-            const teacherCode = data.teacherCode || `TCH-${String(teacherCount + 1).padStart(3, '0')}`;
+            const teacherCode = data.teacherCode?.trim().toUpperCase() || `${prefix}-TCH-${String(teacherCount + 1).padStart(3, '0')}`;
             const nameParts = fullName.split(' ');
             const teacher = await database_1.prisma.teacher.create({
                 data: {
@@ -379,9 +376,17 @@ class HierarchyService {
                     status: 'ACTIVE',
                 },
             });
-            return { type: 'TEACHER', member: { ...user, teacherProfile: teacher } };
+            return {
+                type: 'TEACHER',
+                member: { ...user, teacherProfile: teacher },
+                generatedCredentials: { loginId: teacherCode, email: user.email, password: rawPassword },
+            };
         }
-        return { type, member: user };
+        return {
+            type,
+            member: user,
+            generatedCredentials: { loginId: user.email, email: user.email, password: rawPassword },
+        };
     }
     /**
      * Update member profile
@@ -472,6 +477,11 @@ class HierarchyService {
      * Create an Academic Class directly from the hierarchy tree
      */
     async createClass(schoolId, data, actor) {
+        if (actor?.userType === 'SCHOOL' &&
+            actor.role !== client_1.SchoolRole.OFFICE_ADMIN &&
+            actor.role !== client_1.SchoolRole.SCHOOL_ADMIN) {
+            throw new Error('Forbidden: Only School Admin or Office Admin can create classes');
+        }
         if (!schoolId)
             throw new Error('schoolId is required');
         const name = data.name.trim();
@@ -547,6 +557,11 @@ class HierarchyService {
      * Add a Section to an existing class
      */
     async createSection(schoolId, data, actor) {
+        if (actor?.userType === 'SCHOOL' &&
+            actor.role !== client_1.SchoolRole.OFFICE_ADMIN &&
+            actor.role !== client_1.SchoolRole.SCHOOL_ADMIN) {
+            throw new Error('Forbidden: Only School Admin or Office Admin can create class sections');
+        }
         if (!schoolId)
             throw new Error('schoolId is required');
         if (!data.classId)
@@ -561,24 +576,91 @@ class HierarchyService {
         });
     }
     /**
-     * Safely delete a class from the hierarchy
+     * Safely delete a class and clean up all dependent records
      */
-    async deleteClass(schoolId, classId) {
-        await database_1.prisma.student.updateMany({
-            where: { schoolId, classId },
-            data: { classId: null, sectionId: null },
+    async deleteClass(schoolId, classId, actor) {
+        if (actor?.userType === 'SCHOOL' &&
+            actor.role !== client_1.SchoolRole.OFFICE_ADMIN &&
+            actor.role !== client_1.SchoolRole.SCHOOL_ADMIN) {
+            throw new Error('Forbidden: Only School Admin or Office Admin can delete classes');
+        }
+        const targetClass = await database_1.prisma.schoolClass.findFirst({
+            where: schoolId ? { id: classId, schoolId } : { id: classId },
+            select: { id: true, schoolId: true },
         });
-        await database_1.prisma.teacherAllocation.deleteMany({ where: { schoolId, classId } });
-        await database_1.prisma.timetablePeriod.deleteMany({ where: { schoolId, classId } });
-        await database_1.prisma.attendanceSession.deleteMany({ where: { schoolId, classId } });
-        await database_1.prisma.classSubject.deleteMany({ where: { classId } });
-        await database_1.prisma.schoolSection.deleteMany({ where: { schoolId, classId } });
-        return database_1.prisma.schoolClass.delete({ where: { id: classId } });
+        if (!targetClass) {
+            throw new Error('Class not found');
+        }
+        const effectiveSchoolId = targetClass.schoolId;
+        return database_1.prisma.$transaction(async (tx) => {
+            await tx.student.updateMany({
+                where: { schoolId: effectiveSchoolId, classId },
+                data: { classId: null, sectionId: null },
+            });
+            const homeworks = await tx.homework.findMany({
+                where: { schoolId: effectiveSchoolId, classId },
+                select: { id: true },
+            });
+            if (homeworks.length > 0) {
+                const hwIds = homeworks.map((h) => h.id);
+                await tx.homeworkSubmission.deleteMany({ where: { homeworkId: { in: hwIds } } });
+                await tx.homework.deleteMany({ where: { id: { in: hwIds } } });
+            }
+            const sessions = await tx.attendanceSession.findMany({
+                where: { schoolId: effectiveSchoolId, classId },
+                select: { id: true },
+            });
+            if (sessions.length > 0) {
+                const sessIds = sessions.map((s) => s.id);
+                await tx.studentAttendance.deleteMany({ where: { sessionId: { in: sessIds } } });
+                await tx.attendanceSession.deleteMany({ where: { id: { in: sessIds } } });
+            }
+            const examSubjects = await tx.examinationSubject.findMany({
+                where: { schoolId: effectiveSchoolId, classId },
+                select: { id: true },
+            });
+            if (examSubjects.length > 0) {
+                const esIds = examSubjects.map((e) => e.id);
+                await tx.studentMarks.deleteMany({ where: { examSubjectId: { in: esIds } } });
+                await tx.marksSubmission.deleteMany({ where: { examSubjectId: { in: esIds } } });
+                await tx.examinationSubject.deleteMany({ where: { id: { in: esIds } } });
+            }
+            const feeStructures = await tx.feeStructure.findMany({
+                where: { schoolId: effectiveSchoolId, classId },
+                select: { id: true },
+            });
+            if (feeStructures.length > 0) {
+                const fsIds = feeStructures.map((f) => f.id);
+                const studentFees = await tx.studentFee.findMany({
+                    where: { feeStructureId: { in: fsIds } },
+                    select: { id: true },
+                });
+                if (studentFees.length > 0) {
+                    const sfIds = studentFees.map((sf) => sf.id);
+                    await tx.feePayment.deleteMany({ where: { studentFeeId: { in: sfIds } } });
+                    await tx.studentFee.deleteMany({ where: { id: { in: sfIds } } });
+                }
+                await tx.feeStructure.deleteMany({ where: { id: { in: fsIds } } });
+            }
+            await tx.admissionApplication.deleteMany({
+                where: { schoolId: effectiveSchoolId, applyingClassId: classId },
+            });
+            await tx.teacherAllocation.deleteMany({ where: { schoolId: effectiveSchoolId, classId } });
+            await tx.timetablePeriod.deleteMany({ where: { schoolId: effectiveSchoolId, classId } });
+            await tx.classSubject.deleteMany({ where: { classId } });
+            await tx.schoolSection.deleteMany({ where: { schoolId: effectiveSchoolId, classId } });
+            return tx.schoolClass.delete({ where: { id: classId } });
+        });
     }
     /**
      * Connect / Allot a teacher to an Academic Class & Section
      */
     async allocateTeacher(schoolId, data, actor) {
+        if (actor?.userType === 'SCHOOL' &&
+            actor.role !== client_1.SchoolRole.SCHOOL_ADMIN &&
+            actor.role !== client_1.SchoolRole.HEAD_MASTER) {
+            throw new Error('Forbidden: Only Principal or HOD can allot teachers to a class');
+        }
         if (!schoolId)
             throw new Error('schoolId is required');
         if (!data.teacherId)

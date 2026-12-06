@@ -7,10 +7,12 @@ const tenant_1 = require("../middlewares/tenant");
 const rbac_1 = require("../middlewares/rbac");
 const client_1 = require("@prisma/client");
 const router = (0, express_1.Router)();
-// Teachers, Head Masters, and School Admins can access Teacher routes
-router.use(auth_1.authenticate, tenant_1.enforceTenantContext, (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.TEACHER, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.SCHOOL_ADMIN));
+// Teachers, Head Masters, School Admins, and Office Admins can access Teacher / Classroom endpoints
+router.use(auth_1.authenticate, tenant_1.enforceTenantContext, (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.TEACHER, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.OFFICE_ADMIN));
 router.get('/dashboard', (req, res) => teacher_portal_controller_1.teacherPortalController.getDashboard(req, res));
 router.get('/assigned', (req, res) => teacher_portal_controller_1.teacherPortalController.getAssignedClasses(req, res));
+// Students (ONLY Teacher & Office Admin can add students directly to a class)
+router.post('/students', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.TEACHER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => teacher_portal_controller_1.teacherPortalController.addStudentToClass(req, res));
 // Attendance
 router.get('/attendance/session', (req, res) => teacher_portal_controller_1.teacherPortalController.getAttendanceSession(req, res));
 router.post('/attendance/mark', (req, res) => teacher_portal_controller_1.teacherPortalController.markAttendance(req, res));

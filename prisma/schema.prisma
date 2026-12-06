@@ -22,6 +22,7 @@ enum SchoolRole {
   HEAD_MASTER
   OFFICE_ADMIN
   TEACHER
+  PARENT
 }
 
 enum UserStatus {
@@ -313,8 +314,9 @@ model SchoolUser {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  school         School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  school         School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   teacherProfile Teacher?
+  children       Student[] @relation("ParentChildren")
 
   @@unique([schoolId, email])
   @@index([schoolId])
@@ -770,18 +772,20 @@ model Student {
   admissionNo String
   classId     String?
   sectionId   String?
-  parentName  String?
-  parentPhone String?
-  parentEmail String?
-  address     String?
-  bloodGroup  String?
-  status      String    @default("ACTIVE")
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  parentName   String?
+  parentPhone  String?
+  parentEmail  String?
+  parentUserId String?
+  address      String?
+  bloodGroup   String?
+  status       String    @default("ACTIVE")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   school              School                @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   class               SchoolClass?          @relation(fields: [classId], references: [id], onDelete: SetNull)
   section             SchoolSection?        @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  parentUser          SchoolUser?           @relation("ParentChildren", fields: [parentUserId], references: [id], onDelete: SetNull)
   attendances         StudentAttendance[]
   marks               StudentMarks[]
   fees                StudentFee[]
@@ -792,6 +796,7 @@ model Student {
   @@unique([schoolId, studentCode])
   @@unique([schoolId, admissionNo])
   @@index([schoolId])
+  @@index([parentUserId])
   @@map("students")
 }
 

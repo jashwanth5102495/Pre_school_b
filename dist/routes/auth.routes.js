@@ -5,6 +5,7 @@ const auth_controller_1 = require("../controllers/auth.controller");
 const auth_1 = require("../middlewares/auth");
 const router = (0, express_1.Router)();
 router.post('/login', (req, res, next) => auth_controller_1.authController.login(req, res, next));
+router.post('/parent-activate', (req, res, next) => auth_controller_1.authController.parentActivate(req, res, next));
 router.post('/refresh', (req, res, next) => auth_controller_1.authController.refresh(req, res, next));
 router.post('/logout', (req, res, next) => auth_controller_1.authController.logout(req, res, next));
 router.get('/me', auth_1.authenticate, (req, res, next) => auth_controller_1.authController.me(req, res, next));

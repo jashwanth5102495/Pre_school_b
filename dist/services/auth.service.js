@@ -10,6 +10,7 @@ const database_1 = require("../config/database");
 const jwt_1 = require("../utils/jwt");
 const audit_1 = require("../utils/audit");
 const client_1 = require("@prisma/client");
+const parent_portal_service_1 = require("./parent-portal.service");
 class AuthService {
     async login(email, password, ipAddress, userAgent) {
         const normalizedEmail = email.toLowerCase().trim();
@@ -114,6 +115,36 @@ class AuthService {
                 ],
             });
         }
+        // 2b. Check SchoolUser by Phone Number (for Parents / Staff signing in with mobile number)
+        if (!schoolUser) {
+            const cleanDigits = email.replace(/[^\d+]/g, '').trim();
+            if (cleanDigits.length >= 6) {
+                const phoneCandidates = await database_1.prisma.schoolUser.findMany({
+                    where: {
+                        phone: { not: null },
+                        status: { not: client_1.UserStatus.SUSPENDED },
+                        school: { status: { not: client_1.SchoolStatus.SUSPENDED } },
+                    },
+                    include: {
+                        school: {
+                            select: { id: true, name: true, schoolId: true, status: true },
+                        },
+                        teacherProfile: {
+                            select: { id: true, teacherCode: true, designation: true },
+                        },
+                    },
+                    orderBy: [
+                        { lastLoginAt: 'desc' },
+                        { createdAt: 'desc' },
+                    ],
+                });
+                schoolUser =
+                    phoneCandidates.find((u) => {
+                        const uDigits = (u.phone || '').replace(/[^\d+]/g, '').trim();
+                        return uDigits && (uDigits === cleanDigits || uDigits.endsWith(cleanDigits) || cleanDigits.endsWith(uDigits));
+                    }) || null;
+            }
+        }
         if (!schoolUser) {
             throw new Error('Invalid User ID / email or password.');
         }
@@ -172,6 +203,7 @@ class AuthService {
                 id: schoolUser.id,
                 email: schoolUser.email,
                 fullName: schoolUser.fullName,
+                phone: schoolUser.phone,
                 role: schoolUser.role,
                 status: schoolUser.status,
                 schoolId: schoolUser.schoolId,
@@ -182,6 +214,62 @@ class AuthService {
             accessToken,
             refreshToken,
         };
+    }
+    async activateParentAccount(data, ipAddress, userAgent) {
+        const cleanId = data.identifier.trim();
+        const cleanCode = data.studentCode.trim();
+        const digits = cleanId.replace(/[^\d+]/g, '');
+        const matchingStudent = await database_1.prisma.student.findFirst({
+            where: {
+                studentCode: { equals: cleanCode, mode: 'insensitive' },
+                status: 'ACTIVE',
+                school: { status: { not: client_1.SchoolStatus.SUSPENDED } },
+            },
+            include: { school: true },
+        });
+        if (!matchingStudent) {
+            throw new Error('No active student found with that Student Code.');
+        }
+        const emailMatch = matchingStudent.parentEmail &&
+            matchingStudent.parentEmail.trim().toLowerCase() === cleanId.toLowerCase();
+        const phoneDigits = (matchingStudent.parentPhone || '').replace(/[^\d+]/g, '');
+        const phoneMatch = digits.length >= 6 &&
+            phoneDigits &&
+            (phoneDigits === digits || phoneDigits.endsWith(digits) || digits.endsWith(phoneDigits));
+        if (!emailMatch && !phoneMatch) {
+            throw new Error('Parent Email or Phone does not match the school record for that Student Code.');
+        }
+        const ensured = await (0, parent_portal_service_1.ensureParentAccountForStudent)(matchingStudent.schoolId, {
+            ...matchingStudent,
+            parentName: data.fullName?.trim() || matchingStudent.parentName,
+        }, data.password);
+        if (!ensured) {
+            throw new Error('Could not initialize parent account.');
+        }
+        const parentUser = await database_1.prisma.schoolUser.findUnique({
+            where: { id: ensured.parentUserId },
+            include: {
+                school: { select: { id: true, name: true, schoolId: true, status: true } },
+            },
+        });
+        if (!parentUser)
+            throw new Error('Parent user record missing');
+        // Only update password if user has never logged in before (first-time activation)
+        if (!parentUser.lastLoginAt) {
+            const passwordHash = await bcryptjs_1.default.hash(data.password, 12);
+            await database_1.prisma.schoolUser.update({
+                where: { id: parentUser.id },
+                data: {
+                    passwordHash,
+                    status: client_1.UserStatus.ACTIVE,
+                    fullName: data.fullName?.trim() || parentUser.fullName,
+                },
+            });
+        }
+        else {
+            throw new Error('Parent account is already activated. Please sign in with your existing password.');
+        }
+        return this.login(parentUser.email, data.password, ipAddress, userAgent);
     }
     async rotateRefreshToken(rawToken) {
         let decoded;

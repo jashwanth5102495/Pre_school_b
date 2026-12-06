@@ -30,3 +30,10 @@ export const acceptInvitationSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters long'),
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').optional(),
 });
+
+export const parentActivateSchema = z.object({
+  identifier: z.string().trim().min(3, 'Registered parent email or phone is required'),
+  studentCode: z.string().trim().min(2, 'Student code (e.g. STU-0001) is required'),
+  password: z.string().min(6, 'Password must be at least 6 characters long'),
+  fullName: z.string().trim().optional(),
+});

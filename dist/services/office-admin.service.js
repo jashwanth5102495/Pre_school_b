@@ -4,6 +4,8 @@ exports.officeAdminService = exports.OfficeAdminService = void 0;
 const database_1 = require("../config/database");
 const client_1 = require("@prisma/client");
 const storage_service_1 = require("./storage.service");
+const sockets_1 = require("../sockets");
+const parent_portal_service_1 = require("./parent-portal.service");
 class OfficeAdminService {
     async getDashboard(schoolId) {
         const today = new Date();
@@ -183,6 +185,11 @@ class OfficeAdminService {
                 }
             }
         }
+        (0, sockets_1.broadcastToTenant)(schoolId, 'hierarchy:updated', { schoolId });
+        (0, sockets_1.broadcastToSuperAdmins)('hierarchy:updated', { schoolId });
+        await (0, parent_portal_service_1.ensureParentAccountForStudent)(schoolId, student);
+        (0, sockets_1.broadcastToTenant)(schoolId, 'hierarchy:updated', { schoolId });
+        (0, sockets_1.broadcastToSuperAdmins)('hierarchy:updated', { schoolId });
         return student;
     }
     // Fees

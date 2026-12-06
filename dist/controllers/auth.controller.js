@@ -28,6 +28,18 @@ class AuthController {
             return (0, response_1.errorResponse)(res, err.message, 401, 'AUTHENTICATION_FAILED');
         }
     }
+    async parentActivate(req, res, next) {
+        try {
+            const validated = auth_validator_1.parentActivateSchema.parse(req.body);
+            const result = await auth_service_1.authService.activateParentAccount(validated, req.ip || req.socket.remoteAddress, req.headers['user-agent']);
+            return (0, response_1.successResponse)(res, result, 'Parent account activated successfully', 201);
+        }
+        catch (err) {
+            if (err.name === 'ZodError')
+                return next(err);
+            return (0, response_1.errorResponse)(res, err.message || 'Parent activation failed', 400);
+        }
+    }
     async refresh(req, res, next) {
         try {
             const token = req.cookies?.refreshToken || req.body?.refreshToken;

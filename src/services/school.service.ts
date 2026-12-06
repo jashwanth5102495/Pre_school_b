@@ -402,7 +402,9 @@ export class SchoolService {
     });
 
     broadcastToSuperAdmins('school:status_updated', { schoolId: id, status, reason });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId: id });
     broadcastToTenant(id, 'tenant:status_changed', { status, reason });
+    broadcastToTenant(id, 'hierarchy:updated', { schoolId: id });
 
     return updated;
   }
@@ -452,9 +454,12 @@ export class SchoolService {
   }
 
   async deleteSchool(id: string, actorId?: string, actorEmail?: string) {
-    return prisma.school.delete({
+    const deleted = await prisma.school.delete({
       where: { id },
     });
+    broadcastToSuperAdmins('school:deleted', { schoolId: id });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId: id });
+    return deleted;
   }
 }
 

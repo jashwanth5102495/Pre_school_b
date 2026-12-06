@@ -21,32 +21,37 @@ router.post(
   requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN),
   (req, res) => schoolAdminController.createStaff(req, res)
 );
+router.patch(
+  '/staff/:id/reset-password',
+  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN),
+  (req, res) => schoolAdminController.resetStaffPassword(req, res)
+);
 
-// Students & Classes
+// Students & Classes (Viewable by leadership & faculty; ONLY Office Admin & Teacher can add students)
 router.get(
   '/students',
-  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN),
+  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN, SchoolRole.TEACHER),
   (req, res) => schoolAdminController.getStudents(req, res)
 );
 router.post(
   '/students',
-  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN),
+  requireSchoolRole(SchoolRole.OFFICE_ADMIN, SchoolRole.TEACHER),
   (req, res) => schoolAdminController.createStudent(req, res)
 );
 router.get(
   '/students/:id',
-  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN),
+  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN, SchoolRole.TEACHER),
   (req, res) => schoolAdminController.getStudentById(req, res)
 );
 router.put(
   '/students/:id',
-  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN),
+  requireSchoolRole(SchoolRole.OFFICE_ADMIN, SchoolRole.TEACHER),
   (req, res) => schoolAdminController.updateStudent(req, res)
 );
 
 router.get(
   '/classes',
-  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN),
+  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN, SchoolRole.TEACHER),
   (req, res) => schoolAdminController.getClasses(req, res)
 );
 

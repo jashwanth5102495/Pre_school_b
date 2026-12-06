@@ -7,15 +7,20 @@ import { SchoolRole } from '@prisma/client';
 
 const router = Router();
 
-// Teachers, Head Masters, and School Admins can access Teacher routes
+// Teachers, Head Masters, School Admins, and Office Admins can access Teacher / Classroom endpoints
 router.use(
   authenticate,
   enforceTenantContext,
-  requireSchoolRole(SchoolRole.TEACHER, SchoolRole.HEAD_MASTER, SchoolRole.SCHOOL_ADMIN)
+  requireSchoolRole(SchoolRole.TEACHER, SchoolRole.HEAD_MASTER, SchoolRole.SCHOOL_ADMIN, SchoolRole.OFFICE_ADMIN)
 );
 
 router.get('/dashboard', (req, res) => teacherPortalController.getDashboard(req, res));
 router.get('/assigned', (req, res) => teacherPortalController.getAssignedClasses(req, res));
+
+// Students (ONLY Teacher & Office Admin can add students directly to a class)
+router.post('/students', requireSchoolRole(SchoolRole.TEACHER, SchoolRole.OFFICE_ADMIN), (req, res) =>
+  teacherPortalController.addStudentToClass(req, res)
+);
 
 // Attendance
 router.get('/attendance/session', (req, res) => teacherPortalController.getAttendanceSession(req, res));

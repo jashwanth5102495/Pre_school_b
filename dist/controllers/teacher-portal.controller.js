@@ -28,6 +28,15 @@ class TeacherPortalController {
             return (0, response_1.errorResponse)(res, error.message || 'Failed to retrieve assigned classes', 500);
         }
     }
+    async addStudentToClass(req, res) {
+        try {
+            const student = await teacher_portal_service_1.teacherPortalService.addStudentToClass(req.tenantId, req.body);
+            return (0, response_1.successResponse)(res, student, 'Student added to class successfully', 201);
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to add student to class', 400);
+        }
+    }
     async getAttendanceSession(req, res) {
         try {
             const teacherId = await this.getTeacherId(req);

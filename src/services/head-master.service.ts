@@ -1,5 +1,7 @@
 import { prisma } from '../config/database';
 import { LeaveStatus, MarksStatus, AttendanceStatus } from '@prisma/client';
+import { broadcastToSuperAdmins, broadcastToTenant } from '../sockets';
+import { hierarchyService } from './hierarchy.service';
 
 export class HeadMasterService {
   async getDashboard(schoolId: string) {
@@ -139,6 +141,8 @@ export class HeadMasterService {
       });
     }
 
+    broadcastToTenant(schoolId, 'leave:updated', { schoolId, leaveId });
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
     return updated;
   }
 
@@ -160,18 +164,35 @@ export class HeadMasterService {
     });
   }
 
-  async createClass(schoolId: string, data: { name: string; code: string }) {
-    return prisma.schoolClass.create({
+  async createClass(schoolId: string, data: { name: string; code: string; sections?: string[] }) {
+    const code = (data.code || data.name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6) || 'CLS').trim();
+    const sectionNames = data.sections && data.sections.length > 0 ? data.sections : ['Section A'];
+
+    const created = await prisma.schoolClass.create({
       data: {
         schoolId,
-        name: data.name,
-        code: data.code,
+        name: data.name.trim(),
+        code,
+        sections: {
+          create: sectionNames.map((sName) => ({
+            schoolId,
+            name: sName.trim() || 'Section A',
+            capacity: 40,
+          })),
+        },
+      },
+      include: {
+        sections: true,
       },
     });
+
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    return created;
   }
 
   async createSection(schoolId: string, data: { classId: string; name: string; capacity?: number }) {
-    return prisma.schoolSection.create({
+    const created = await prisma.schoolSection.create({
       data: {
         schoolId,
         classId: data.classId,
@@ -179,11 +200,21 @@ export class HeadMasterService {
         capacity: data.capacity || 40,
       },
     });
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    return created;
+  }
+
+  async deleteClass(schoolId: string, classId: string, actor?: any) {
+    const deleted = await hierarchyService.deleteClass(schoolId, classId, actor);
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    return deleted;
   }
 
   // Teacher Allocations
   async getAllocations(schoolId: string) {
-    const [allocations, teachers, classes, subjects] = await Promise.all([
+    let [allocations, teachers, classes, subjects] = await Promise.all([
       prisma.teacherAllocation.findMany({
         where: { schoolId },
         include: {
@@ -209,30 +240,80 @@ export class HeadMasterService {
       }),
     ]);
 
+    if (subjects.length === 0) {
+      const defaults = [
+        { name: 'General Studies', code: 'GEN', category: 'CORE' },
+        { name: 'Mathematics', code: 'MATH', category: 'CORE' },
+        { name: 'English', code: 'ENG', category: 'CORE' },
+        { name: 'Science', code: 'SCI', category: 'CORE' },
+        { name: 'Social Studies', code: 'SOC', category: 'CORE' },
+      ];
+      for (const sub of defaults) {
+        await prisma.subject
+          .create({ data: { schoolId, ...sub } })
+          .catch(() => null);
+      }
+      subjects = await prisma.subject.findMany({
+        where: { schoolId },
+        orderBy: { name: 'asc' },
+      });
+    }
+
     return { allocations, teachers, classes, subjects };
   }
 
   async createAllocation(schoolId: string, data: any) {
+    if (!data.teacherId || !data.classId) {
+      throw new Error('teacherId and classId are required');
+    }
+
+    let sectionId = data.sectionId;
+    if (!sectionId) {
+      const existingSec = await prisma.schoolSection.findFirst({
+        where: { schoolId, classId: data.classId },
+        orderBy: { name: 'asc' },
+      });
+      if (existingSec) {
+        sectionId = existingSec.id;
+      } else {
+        const createdSec = await prisma.schoolSection.create({
+          data: { schoolId, classId: data.classId, name: 'Section A', capacity: 40 },
+        });
+        sectionId = createdSec.id;
+      }
+    }
+
+    let subjectId = data.subjectId;
+    if (!subjectId) {
+      let firstSubj = await prisma.subject.findFirst({ where: { schoolId } });
+      if (!firstSubj) {
+        firstSubj = await prisma.subject.create({
+          data: { schoolId, name: 'General Studies', code: 'GEN', category: 'CORE' },
+        });
+      }
+      subjectId = firstSubj.id;
+    }
+
     // Check if class teacher already exists for this class & section
     if (data.isClassTeacher) {
       await prisma.teacherAllocation.updateMany({
         where: {
           schoolId,
           classId: data.classId,
-          sectionId: data.sectionId,
+          sectionId,
           isClassTeacher: true,
         },
         data: { isClassTeacher: false },
       });
     }
 
-    return prisma.teacherAllocation.create({
+    const created = await prisma.teacherAllocation.create({
       data: {
         schoolId,
         teacherId: data.teacherId,
         classId: data.classId,
-        sectionId: data.sectionId,
-        subjectId: data.subjectId,
+        sectionId,
+        subjectId,
         isClassTeacher: !!data.isClassTeacher,
       },
       include: {
@@ -242,6 +323,10 @@ export class HeadMasterService {
         subject: true,
       },
     });
+
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    return created;
   }
 
   async deleteAllocation(schoolId: string, id: string) {
@@ -250,7 +335,10 @@ export class HeadMasterService {
     });
     if (!existing) throw new Error('Allocation not found');
 
-    return prisma.teacherAllocation.delete({ where: { id } });
+    const deleted = await prisma.teacherAllocation.delete({ where: { id } });
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    return deleted;
   }
 
   // Timetable with Conflict Detection
@@ -363,7 +451,7 @@ export class HeadMasterService {
       }
     }
 
-    return prisma.timetablePeriod.create({
+    const created = await prisma.timetablePeriod.create({
       data: {
         schoolId,
         academicYearId: targetYearId,
@@ -385,6 +473,9 @@ export class HeadMasterService {
         teacher: true,
       },
     });
+    broadcastToTenant(schoolId, 'timetable:updated', { schoolId });
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    return created;
   }
 
   async deleteTimetablePeriod(schoolId: string, id: string) {
@@ -393,7 +484,10 @@ export class HeadMasterService {
     });
     if (!existing) throw new Error('Timetable period not found');
 
-    return prisma.timetablePeriod.delete({ where: { id } });
+    const deleted = await prisma.timetablePeriod.delete({ where: { id } });
+    broadcastToTenant(schoolId, 'timetable:updated', { schoolId });
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    return deleted;
   }
 
   // Attendance Supervision
@@ -555,6 +649,7 @@ export class HeadMasterService {
       },
     });
 
+    broadcastToTenant(schoolId, 'marks:updated', { schoolId, submissionId });
     return updated;
   }
 }

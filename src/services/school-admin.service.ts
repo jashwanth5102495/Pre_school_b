@@ -1,6 +1,8 @@
 import { prisma } from '../config/database';
 import { AttendanceStatus, FeeStatus, SchoolRole, UserStatus } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { broadcastToSuperAdmins, broadcastToTenant } from '../sockets';
+import { ensureParentAccountForStudent } from './parent-portal.service';
 
 export class SchoolAdminService {
   async getDashboardMetrics(schoolId: string) {
@@ -245,7 +247,7 @@ export class SchoolAdminService {
       }
     }
 
-    return prisma.student.create({
+    const created = await prisma.student.create({
       data: {
         schoolId,
         studentCode,
@@ -265,7 +267,17 @@ export class SchoolAdminService {
         bloodGroup: data.bloodGroup || null,
         status: 'ACTIVE',
       },
+      include: { class: true, section: true },
     });
+
+    const parentLink = await ensureParentAccountForStudent(schoolId, created, data.parentPassword);
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    return {
+      ...created,
+      parentUserId: parentLink?.parentUserId || created.parentUserId,
+      parentCredentials: parentLink?.generatedCredentials || null,
+    };
   }
 
   async updateStudent(schoolId: string, studentId: string, data: any) {
@@ -274,7 +286,7 @@ export class SchoolAdminService {
     });
     if (!existing) throw new Error('Student not found');
 
-    return prisma.student.update({
+    const updated = await prisma.student.update({
       where: { id: studentId },
       data: {
         firstName: data.firstName ?? existing.firstName,
@@ -293,6 +305,10 @@ export class SchoolAdminService {
         status: data.status ?? existing.status,
       },
     });
+
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    return updated;
   }
 
   async getStaff(schoolId: string) {
@@ -329,12 +345,21 @@ export class SchoolAdminService {
   }
 
   async createStaff(schoolId: string, data: any) {
-    const passwordHash = await bcrypt.hash(data.password || 'Staff@2026!', 12);
+    const rawPassword = data.password?.trim() || 'Teacher@2026!';
+    const normalizedEmail = data.email.toLowerCase().trim();
+    const existing = await prisma.schoolUser.findUnique({
+      where: { schoolId_email: { schoolId, email: normalizedEmail } },
+    });
+    if (existing) {
+      throw new Error(`An account with email ${normalizedEmail} already exists in this school.`);
+    }
+
+    const passwordHash = await bcrypt.hash(rawPassword, 12);
     const user = await prisma.schoolUser.create({
       data: {
         schoolId,
-        email: data.email.toLowerCase().trim(),
-        fullName: data.fullName,
+        email: normalizedEmail,
+        fullName: data.fullName.trim(),
         passwordHash,
         role: data.role as SchoolRole,
         phone: data.phone || null,
@@ -342,14 +367,23 @@ export class SchoolAdminService {
       },
     });
 
+    let teacherProfile = null;
+    let loginId = user.email;
+
     if (data.role === SchoolRole.TEACHER) {
+      const schoolRecord = await prisma.school.findUnique({
+        where: { id: schoolId },
+        select: { code: true },
+      });
+      const prefix = (schoolRecord?.code || 'SCH').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'TCH';
       const teacherCount = await prisma.teacher.count({ where: { schoolId } });
-      const teacherCode = data.teacherCode || `TCH-${String(teacherCount + 1).padStart(3, '0')}`;
-      const nameParts = data.fullName.split(' ');
+      const customCode = data.teacherCode?.trim().toUpperCase();
+      const teacherCode = customCode || `${prefix}-TCH-${String(teacherCount + 1).padStart(3, '0')}`;
+      const nameParts = data.fullName.trim().split(' ');
       const firstName = nameParts[0];
       const lastName = nameParts.slice(1).join(' ') || '';
 
-      await prisma.teacher.create({
+      teacherProfile = await prisma.teacher.create({
         data: {
           schoolId,
           userId: user.id,
@@ -365,9 +399,48 @@ export class SchoolAdminService {
           status: 'ACTIVE',
         },
       });
+      loginId = teacherCode;
     }
 
-    return user;
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+
+    return {
+      ...user,
+      teacherProfile,
+      generatedCredentials: {
+        loginId,
+        email: user.email,
+        password: rawPassword,
+      },
+    };
+  }
+
+  async resetStaffPassword(schoolId: string, targetUserId: string, newPassword: string) {
+    const rawPassword = newPassword.trim();
+    if (rawPassword.length < 6) {
+      throw new Error('Password must be at least 6 characters long.');
+    }
+
+    const user = await prisma.schoolUser.findFirst({
+      where: { id: targetUserId, schoolId },
+      include: { teacherProfile: { select: { teacherCode: true } } },
+    });
+    if (!user) {
+      throw new Error('Staff user not found in this school.');
+    }
+
+    const passwordHash = await bcrypt.hash(rawPassword, 12);
+    await prisma.schoolUser.update({
+      where: { id: user.id },
+      data: { passwordHash, status: UserStatus.ACTIVE },
+    });
+
+    return {
+      loginId: user.teacherProfile?.teacherCode || user.email,
+      email: user.email,
+      password: rawPassword,
+    };
   }
 
   async getClasses(schoolId: string) {

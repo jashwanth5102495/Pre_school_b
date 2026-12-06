@@ -1,6 +1,8 @@
 import { prisma } from '../config/database';
 import { AdmissionStatus, DocumentStatus, FeeStatus, FeePaymentMethod, CertificateType } from '@prisma/client';
 import { storageService } from './storage.service';
+import { broadcastToSuperAdmins, broadcastToTenant } from '../sockets';
+import { ensureParentAccountForStudent } from './parent-portal.service';
 
 export class OfficeAdminService {
   async getDashboard(schoolId: string) {
@@ -212,6 +214,11 @@ export class OfficeAdminService {
       }
     }
 
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    await ensureParentAccountForStudent(schoolId, student);
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
     return student;
   }
 

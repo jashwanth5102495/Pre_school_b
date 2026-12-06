@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.acceptInvitationSchema = exports.resetPasswordSchema = exports.forgotPasswordSchema = exports.loginSchema = void 0;
+exports.parentActivateSchema = exports.acceptInvitationSchema = exports.resetPasswordSchema = exports.forgotPasswordSchema = exports.loginSchema = void 0;
 const zod_1 = require("zod");
 exports.loginSchema = zod_1.z
     .object({
@@ -28,4 +28,10 @@ exports.acceptInvitationSchema = zod_1.z.object({
     token: zod_1.z.string().trim().min(1, 'Invitation token is required'),
     password: zod_1.z.string().min(6, 'Password must be at least 6 characters long'),
     fullName: zod_1.z.string().trim().min(2, 'Full name must be at least 2 characters').optional(),
+});
+exports.parentActivateSchema = zod_1.z.object({
+    identifier: zod_1.z.string().trim().min(3, 'Registered parent email or phone is required'),
+    studentCode: zod_1.z.string().trim().min(2, 'Student code (e.g. STU-0001) is required'),
+    password: zod_1.z.string().min(6, 'Password must be at least 6 characters long'),
+    fullName: zod_1.z.string().trim().optional(),
 });

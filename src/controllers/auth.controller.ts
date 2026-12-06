@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { authService } from '../services/auth.service';
 import { successResponse, errorResponse } from '../utils/response';
-import { loginSchema, forgotPasswordSchema, resetPasswordSchema } from '../validators/auth.validator';
+import { loginSchema, forgotPasswordSchema, resetPasswordSchema, parentActivateSchema } from '../validators/auth.validator';
 
 export class AuthController {
   async login(req: Request, res: Response, next: NextFunction) {
@@ -26,6 +26,21 @@ export class AuthController {
     } catch (err: any) {
       if (err.name === 'ZodError') return next(err);
       return errorResponse(res, err.message, 401, 'AUTHENTICATION_FAILED');
+    }
+  }
+
+  async parentActivate(req: Request, res: Response, next: NextFunction) {
+    try {
+      const validated = parentActivateSchema.parse(req.body);
+      const result = await authService.activateParentAccount(
+        validated,
+        req.ip || req.socket.remoteAddress,
+        req.headers['user-agent']
+      );
+      return successResponse(res, result, 'Parent account activated successfully', 201);
+    } catch (err: any) {
+      if (err.name === 'ZodError') return next(err);
+      return errorResponse(res, err.message || 'Parent activation failed', 400);
     }
   }
 

@@ -350,7 +350,9 @@ class SchoolService {
             return s;
         });
         (0, sockets_1.broadcastToSuperAdmins)('school:status_updated', { schoolId: id, status, reason });
+        (0, sockets_1.broadcastToSuperAdmins)('hierarchy:updated', { schoolId: id });
         (0, sockets_1.broadcastToTenant)(id, 'tenant:status_changed', { status, reason });
+        (0, sockets_1.broadcastToTenant)(id, 'hierarchy:updated', { schoolId: id });
         return updated;
     }
     async resendInvitation(schoolId, actorId, actorEmail) {
@@ -391,9 +393,12 @@ class SchoolService {
         return this.updateSchoolStatus(id, client_1.SchoolStatus.ARCHIVED, 'School archived by Super Admin', actorId, actorEmail);
     }
     async deleteSchool(id, actorId, actorEmail) {
-        return database_1.prisma.school.delete({
+        const deleted = await database_1.prisma.school.delete({
             where: { id },
         });
+        (0, sockets_1.broadcastToSuperAdmins)('school:deleted', { schoolId: id });
+        (0, sockets_1.broadcastToSuperAdmins)('hierarchy:updated', { schoolId: id });
+        return deleted;
     }
 }
 exports.SchoolService = SchoolService;

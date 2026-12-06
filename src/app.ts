@@ -21,6 +21,7 @@ import schoolAdminRoutes from './routes/school-admin.routes';
 import headMasterRoutes from './routes/head-master.routes';
 import officeAdminRoutes from './routes/office-admin.routes';
 import teacherPortalRoutes from './routes/teacher-portal.routes';
+import parentPortalRoutes from './routes/parent-portal.routes';
 import hierarchyRoutes from './routes/hierarchy.routes';
 
 const app = express();
@@ -126,6 +127,7 @@ app.use('/api/v1/school/admin', schoolAdminRoutes);
 app.use('/api/v1/school/head-master', headMasterRoutes);
 app.use('/api/v1/school/office', officeAdminRoutes);
 app.use('/api/v1/school/teacher', teacherPortalRoutes);
+app.use('/api/v1/school/parent', parentPortalRoutes);
 
 // Mount Hierarchy Tree API Routes (Synchronized across all roles)
 app.use('/api/v1/hierarchy', hierarchyRoutes);

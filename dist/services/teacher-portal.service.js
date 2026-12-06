@@ -3,6 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.teacherPortalService = exports.TeacherPortalService = void 0;
 const database_1 = require("../config/database");
 const client_1 = require("@prisma/client");
+const sockets_1 = require("../sockets");
+const parent_portal_service_1 = require("./parent-portal.service");
 class TeacherPortalService {
     async getTeacherByUserId(schoolId, userId, userEmail) {
         let teacher = await database_1.prisma.teacher.findFirst({
@@ -111,9 +113,59 @@ class TeacherPortalService {
             classTeacherAttendance: attendanceStatus,
         };
     }
-    // Assigned Classes & Subjects
+    async addStudentToClass(schoolId, data) {
+        if (!data.classId)
+            throw new Error('classId is required');
+        const cls = await database_1.prisma.schoolClass.findFirst({ where: { id: data.classId, schoolId } });
+        if (!cls)
+            throw new Error('Target class not found in this school');
+        let sectionId = data.sectionId;
+        if (!sectionId || sectionId === 'null' || sectionId === 'undefined') {
+            const defaultSec = await this.getDefaultSectionForClass(schoolId, data.classId);
+            sectionId = defaultSec.id;
+        }
+        let firstName = (data.firstName || '').trim();
+        let lastName = (data.lastName || '').trim();
+        if (!firstName && data.fullName) {
+            const parts = data.fullName.trim().split(/\s+/);
+            firstName = parts[0] || 'Student';
+            lastName = parts.slice(1).join(' ');
+        }
+        if (!firstName)
+            throw new Error('Student name is required');
+        const count = await database_1.prisma.student.count({ where: { schoolId } });
+        const studentCode = `STU-${String(count + 1).padStart(4, '0')}`;
+        const admissionNo = `ADM-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
+        const student = await database_1.prisma.student.create({
+            data: {
+                schoolId,
+                studentCode,
+                admissionNo,
+                firstName,
+                lastName,
+                email: data.email?.trim() || null,
+                gender: data.gender || 'MALE',
+                classId: data.classId,
+                sectionId,
+                parentName: data.parentName?.trim() || null,
+                parentPhone: data.parentPhone?.trim() || null,
+                parentEmail: data.parentEmail?.trim() || null,
+                status: 'ACTIVE',
+            },
+            include: { class: true, section: true },
+        });
+        const parentLink = await (0, parent_portal_service_1.ensureParentAccountForStudent)(schoolId, student);
+        (0, sockets_1.broadcastToTenant)(schoolId, 'hierarchy:updated', { schoolId });
+        (0, sockets_1.broadcastToSuperAdmins)('hierarchy:updated', { schoolId });
+        return {
+            ...student,
+            parentUserId: parentLink?.parentUserId || student.parentUserId,
+            parentCredentials: parentLink?.generatedCredentials || null,
+        };
+    }
+    // Assigned Classes & Subjects (strictly real allotted classes)
     async getAssignedClasses(schoolId, teacherId) {
-        const allocations = await database_1.prisma.teacherAllocation.findMany({
+        return database_1.prisma.teacherAllocation.findMany({
             where: { schoolId, teacherId },
             include: {
                 class: true,
@@ -126,43 +178,6 @@ class TeacherPortalService {
             },
             orderBy: [{ class: { code: 'asc' } }, { section: { name: 'asc' } }],
         });
-        if (allocations.length > 0) {
-            return allocations;
-        }
-        // Fallback: If no explicit allocations yet, load all school classes & sections
-        // so faculty can immediately take attendance, add students, and evaluate marks
-        const schoolClasses = await database_1.prisma.schoolClass.findMany({
-            where: { schoolId },
-            include: {
-                sections: {
-                    include: {
-                        _count: { select: { students: true } },
-                    },
-                },
-                classSubjects: {
-                    include: { subject: true },
-                },
-            },
-            orderBy: { code: 'asc' },
-        });
-        const fallback = [];
-        for (const cls of schoolClasses) {
-            for (const sec of cls.sections) {
-                fallback.push({
-                    id: `auto-${cls.id}-${sec.id}`,
-                    schoolId,
-                    teacherId,
-                    classId: cls.id,
-                    sectionId: sec.id,
-                    subjectId: cls.classSubjects[0]?.subjectId || null,
-                    isClassTeacher: true,
-                    class: cls,
-                    section: sec,
-                    subject: cls.classSubjects[0]?.subject || { id: 'gen', name: 'General', code: 'GEN' },
-                });
-            }
-        }
-        return fallback;
     }
     async getDefaultSectionForClass(schoolId, classId) {
         let section = await database_1.prisma.schoolSection.findFirst({
@@ -187,22 +202,15 @@ class TeacherPortalService {
         targetDate.setHours(0, 0, 0, 0);
         const nextDate = new Date(targetDate);
         nextDate.setDate(nextDate.getDate() + 1);
-        // Get all students enrolled in this section
+        // Get students enrolled specifically in this class & section
         let students = await database_1.prisma.student.findMany({
             where: { schoolId, classId: query.classId, sectionId: query.sectionId, status: 'ACTIVE' },
             orderBy: { studentCode: 'asc' },
         });
-        // If no students in this specific section, fallback to students in class
+        // If sectionId has 0 students (e.g. students assigned to class without section), include class students
         if (students.length === 0) {
             students = await database_1.prisma.student.findMany({
                 where: { schoolId, classId: query.classId, status: 'ACTIVE' },
-                orderBy: { studentCode: 'asc' },
-            });
-        }
-        // If still no students, fallback to all active students in the school
-        if (students.length === 0) {
-            students = await database_1.prisma.student.findMany({
-                where: { schoolId, status: 'ACTIVE' },
                 orderBy: { studentCode: 'asc' },
             });
         }
@@ -297,6 +305,15 @@ class TeacherPortalService {
         }
         const presentCount = data.records.filter((r) => r.status === client_1.AttendanceStatus.PRESENT || r.status === client_1.AttendanceStatus.LATE).length;
         const absentCount = data.records.filter((r) => r.status === client_1.AttendanceStatus.ABSENT).length;
+        (0, sockets_1.broadcastToTenant)(schoolId, 'attendance:updated', {
+            schoolId,
+            classId: data.classId,
+            sectionId: data.sectionId,
+            date: targetDate,
+            presentCount,
+            absentCount,
+        });
+        (0, sockets_1.broadcastToSuperAdmins)('hierarchy:updated', { schoolId });
         return {
             sessionId: session.id,
             date: targetDate,
@@ -436,6 +453,7 @@ class TeacherPortalService {
                 },
             });
         }
+        (0, sockets_1.broadcastToTenant)(schoolId, 'marks:updated', { schoolId, examSubjectId: examSubject.id });
         return {
             savedCount: data.marks.length,
             status: markStatus,
@@ -468,7 +486,7 @@ class TeacherPortalService {
         });
     }
     async createHomework(schoolId, teacherId, data) {
-        return database_1.prisma.homework.create({
+        const created = await database_1.prisma.homework.create({
             data: {
                 schoolId,
                 teacherId,
@@ -486,6 +504,8 @@ class TeacherPortalService {
                 subject: true,
             },
         });
+        (0, sockets_1.broadcastToTenant)(schoolId, 'homework:updated', { schoolId, homeworkId: created.id });
+        return created;
     }
     // Leave Applications
     async getMyLeaves(schoolId, teacherId) {
@@ -506,7 +526,7 @@ class TeacherPortalService {
         return { balances, applications };
     }
     async applyLeave(schoolId, teacherId, data) {
-        return database_1.prisma.leaveApplication.create({
+        const applied = await database_1.prisma.leaveApplication.create({
             data: {
                 schoolId,
                 teacherId,
@@ -519,6 +539,8 @@ class TeacherPortalService {
             },
             include: { leaveType: true },
         });
+        (0, sockets_1.broadcastToTenant)(schoolId, 'leave:updated', { schoolId, leaveId: applied.id });
+        return applied;
     }
 }
 exports.TeacherPortalService = TeacherPortalService;

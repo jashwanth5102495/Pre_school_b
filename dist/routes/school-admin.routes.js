@@ -12,12 +12,13 @@ router.use(auth_1.authenticate, tenant_1.enforceTenantContext);
 // Staff management (School Admin, Head Master, Office Admin can create & view faculty)
 router.get('/staff', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.getStaff(req, res));
 router.post('/staff', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.createStaff(req, res));
-// Students & Classes
-router.get('/students', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.getStudents(req, res));
-router.post('/students', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.createStudent(req, res));
-router.get('/students/:id', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.getStudentById(req, res));
-router.put('/students/:id', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.updateStudent(req, res));
-router.get('/classes', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.getClasses(req, res));
+router.patch('/staff/:id/reset-password', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.resetStaffPassword(req, res));
+// Students & Classes (Viewable by leadership & faculty; ONLY Office Admin & Teacher can add students)
+router.get('/students', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN, client_1.SchoolRole.TEACHER), (req, res) => school_admin_controller_1.schoolAdminController.getStudents(req, res));
+router.post('/students', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.OFFICE_ADMIN, client_1.SchoolRole.TEACHER), (req, res) => school_admin_controller_1.schoolAdminController.createStudent(req, res));
+router.get('/students/:id', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN, client_1.SchoolRole.TEACHER), (req, res) => school_admin_controller_1.schoolAdminController.getStudentById(req, res));
+router.put('/students/:id', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.OFFICE_ADMIN, client_1.SchoolRole.TEACHER), (req, res) => school_admin_controller_1.schoolAdminController.updateStudent(req, res));
+router.get('/classes', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.HEAD_MASTER, client_1.SchoolRole.OFFICE_ADMIN, client_1.SchoolRole.TEACHER), (req, res) => school_admin_controller_1.schoolAdminController.getClasses(req, res));
 // Dashboard & Metrics
 router.get('/dashboard', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.getDashboard(req, res));
 router.get('/fees/overview', (0, rbac_1.requireSchoolRole)(client_1.SchoolRole.SCHOOL_ADMIN, client_1.SchoolRole.OFFICE_ADMIN), (req, res) => school_admin_controller_1.schoolAdminController.getFeesOverview(req, res));

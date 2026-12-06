@@ -82,6 +82,16 @@ class SchoolAdminController {
             return (0, response_1.errorResponse)(res, error.message || 'Failed to create staff member', 400);
         }
     }
+    async resetStaffPassword(req, res) {
+        try {
+            const userId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+            const result = await school_admin_service_1.schoolAdminService.resetStaffPassword(req.tenantId, userId, req.body?.password || '');
+            return (0, response_1.successResponse)(res, result, 'Password reset successfully');
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to reset staff password', 400);
+        }
+    }
     async getClasses(req, res) {
         try {
             const classes = await school_admin_service_1.schoolAdminService.getClasses(req.tenantId);
