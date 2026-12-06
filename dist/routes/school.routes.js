@@ -15,4 +15,7 @@ router.patch('/:id', (req, res, next) => school_controller_1.schoolController.up
 router.patch('/:id/status', (req, res, next) => school_controller_1.schoolController.updateSchoolStatus(req, res, next));
 router.post('/:id/invitations', (req, res, next) => school_controller_1.schoolController.resendInvitation(req, res, next));
 router.delete('/:id', (req, res, next) => school_controller_1.schoolController.deleteSchool(req, res, next));
+router.get('/:id/classes', (req, res) => school_controller_1.schoolController.getSchoolClasses(req, res));
+router.post('/:id/students', (req, res) => school_controller_1.schoolController.addSchoolStudent(req, res));
+router.post('/:id/students/bulk', (req, res) => school_controller_1.schoolController.bulkPushSchoolStudents(req, res));
 exports.default = router;

@@ -27,7 +27,7 @@ router.patch(
   (req, res) => schoolAdminController.resetStaffPassword(req, res)
 );
 
-// Students & Classes (Viewable by leadership & faculty; ONLY Office Admin & Teacher can add students)
+// Students & Classes (Office Admin, School Admin, Head Master & Teacher can enroll students; bulk CSV for Office Admin, Head Master, School Admin)
 router.get(
   '/students',
   requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN, SchoolRole.TEACHER),
@@ -35,8 +35,13 @@ router.get(
 );
 router.post(
   '/students',
-  requireSchoolRole(SchoolRole.OFFICE_ADMIN, SchoolRole.TEACHER),
+  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN, SchoolRole.TEACHER),
   (req, res) => schoolAdminController.createStudent(req, res)
+);
+router.post(
+  '/students/bulk',
+  requireSchoolRole(SchoolRole.SCHOOL_ADMIN, SchoolRole.HEAD_MASTER, SchoolRole.OFFICE_ADMIN),
+  (req, res) => schoolAdminController.bulkImportStudents(req, res)
 );
 router.get(
   '/students/:id',

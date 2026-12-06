@@ -231,20 +231,55 @@ export class SchoolAdminService {
     return student;
   }
 
-  async createStudent(schoolId: string, data: any) {
-    const count = await prisma.student.count({ where: { schoolId } });
-    const studentCode = data.studentCode || `STU-${String(count + 1).padStart(4, '0')}`;
-    const admissionNo = data.admissionNo || `ADM-${new Date().getFullYear()}-${String(count + 1).padStart(3, '0')}`;
+  private async createSingleStudentInternal(schoolId: string, data: any, broadcast = true) {
+    let firstName = (data.firstName || '').trim();
+    let lastName = (data.lastName || '').trim();
+    if (!firstName && data.fullName) {
+      const parts = String(data.fullName).trim().split(/\s+/);
+      firstName = parts[0] || '';
+      lastName = parts.slice(1).join(' ');
+    }
+    if (!firstName) {
+      throw new Error('Student firstName (or fullName) is required');
+    }
+
+    const baseCount = await prisma.student.count({ where: { schoolId } });
+    let seq = baseCount + 1;
+    let studentCode = data.studentCode?.trim() || `STU-${String(seq).padStart(4, '0')}`;
+    let admissionNo = data.admissionNo?.trim() || `ADM-${new Date().getFullYear()}-${String(seq).padStart(3, '0')}`;
+
+    // Ensure uniqueness if earlier records were deleted
+    while (
+      !data.studentCode &&
+      (await prisma.student.findFirst({ where: { schoolId, studentCode }, select: { id: true } }))
+    ) {
+      seq += 1;
+      studentCode = `STU-${String(seq).padStart(4, '0')}`;
+    }
+    while (
+      !data.admissionNo &&
+      (await prisma.student.findFirst({ where: { schoolId, admissionNo }, select: { id: true } }))
+    ) {
+      seq += 1;
+      admissionNo = `ADM-${new Date().getFullYear()}-${String(seq).padStart(3, '0')}`;
+    }
 
     // Auto-resolve sectionId if only classId was provided
-    let sectionId = data.sectionId;
+    let sectionId = data.sectionId || null;
     if (!sectionId && data.classId) {
       const firstSection = await prisma.schoolSection.findFirst({
         where: { schoolId, classId: data.classId },
+        orderBy: { name: 'asc' },
       });
       if (firstSection) {
         sectionId = firstSection.id;
       }
+    }
+
+    let parsedDob: Date | null = null;
+    if (data.dob) {
+      const d = new Date(data.dob);
+      if (!Number.isNaN(d.getTime())) parsedDob = d;
     }
 
     const created = await prisma.student.create({
@@ -252,31 +287,96 @@ export class SchoolAdminService {
         schoolId,
         studentCode,
         admissionNo,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email || null,
-        phone: data.phone || null,
-        gender: data.gender || null,
-        dob: data.dob ? new Date(data.dob) : null,
+        firstName,
+        lastName,
+        email: data.email?.trim() || null,
+        phone: data.phone?.trim() || null,
+        gender: data.gender?.trim() || null,
+        dob: parsedDob,
         classId: data.classId || null,
-        sectionId: sectionId || null,
-        parentName: data.parentName || null,
-        parentPhone: data.parentPhone || null,
-        parentEmail: data.parentEmail || null,
-        address: data.address || null,
-        bloodGroup: data.bloodGroup || null,
+        sectionId,
+        parentName: data.parentName?.trim() || null,
+        parentPhone: data.parentPhone?.trim() || null,
+        parentEmail: data.parentEmail?.trim() || null,
+        address: data.address?.trim() || null,
+        bloodGroup: data.bloodGroup?.trim() || null,
         status: 'ACTIVE',
       },
       include: { class: true, section: true },
     });
 
     const parentLink = await ensureParentAccountForStudent(schoolId, created, data.parentPassword);
-    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
-    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    if (broadcast) {
+      broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+      broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+    }
     return {
       ...created,
       parentUserId: parentLink?.parentUserId || created.parentUserId,
       parentCredentials: parentLink?.generatedCredentials || null,
+    };
+  }
+
+  async createStudent(schoolId: string, data: any) {
+    return this.createSingleStudentInternal(schoolId, data, true);
+  }
+
+  async bulkImportStudents(
+    schoolId: string,
+    payload: { classId?: string; sectionId?: string; students: any[] }
+  ) {
+    const rows = Array.isArray(payload.students) ? payload.students : [];
+    if (rows.length === 0) {
+      throw new Error('At least one student row is required for CSV import');
+    }
+
+    const createdStudents: any[] = [];
+    const errors: Array<{ row: number; name: string; error: string }> = [];
+    const batchCredsMap = new Map<string, any>();
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      try {
+        const result = await this.createSingleStudentInternal(
+          schoolId,
+          {
+            ...row,
+            classId: row.classId || payload.classId || undefined,
+            sectionId: row.sectionId || payload.sectionId || undefined,
+          },
+          false
+        );
+
+        // If two siblings in this same batch share a parent account, expose the batch password on both rows
+        if (result.parentUserId && result.parentCredentials) {
+          if (result.parentCredentials.isNewAccount) {
+            batchCredsMap.set(result.parentUserId, result.parentCredentials);
+          } else if (batchCredsMap.has(result.parentUserId)) {
+            result.parentCredentials = {
+              ...batchCredsMap.get(result.parentUserId),
+              isNewAccount: false,
+            };
+          }
+        }
+
+        createdStudents.push(result);
+      } catch (err: any) {
+        errors.push({
+          row: i + 1,
+          name: row.fullName || `${row.firstName || ''} ${row.lastName || ''}`.trim() || `Row ${i + 1}`,
+          error: err.message || 'Failed to import student',
+        });
+      }
+    }
+
+    broadcastToTenant(schoolId, 'hierarchy:updated', { schoolId });
+    broadcastToSuperAdmins('hierarchy:updated', { schoolId });
+
+    return {
+      importedCount: createdStudents.length,
+      failedCount: errors.length,
+      students: createdStudents,
+      errors,
     };
   }
 

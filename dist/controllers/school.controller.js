@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.schoolController = exports.SchoolController = void 0;
 const school_service_1 = require("../services/school.service");
+const school_admin_service_1 = require("../services/school-admin.service");
 const response_1 = require("../utils/response");
 const school_validator_1 = require("../validators/school.validator");
 class SchoolController {
@@ -117,6 +118,36 @@ class SchoolController {
         }
         catch (err) {
             return (0, response_1.errorResponse)(res, err.message, 400, 'DELETE_FAILED');
+        }
+    }
+    async getSchoolClasses(req, res) {
+        try {
+            const schoolId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+            const classes = await school_admin_service_1.schoolAdminService.getClasses(schoolId);
+            return (0, response_1.successResponse)(res, classes, 'School classes fetched successfully');
+        }
+        catch (err) {
+            return (0, response_1.errorResponse)(res, err.message || 'Failed to load classes', 400);
+        }
+    }
+    async addSchoolStudent(req, res) {
+        try {
+            const schoolId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+            const student = await school_admin_service_1.schoolAdminService.createStudent(schoolId, req.body);
+            return (0, response_1.successResponse)(res, student, 'Student added to school successfully', 201);
+        }
+        catch (err) {
+            return (0, response_1.errorResponse)(res, err.message || 'Failed to add student', 400);
+        }
+    }
+    async bulkPushSchoolStudents(req, res) {
+        try {
+            const schoolId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+            const result = await school_admin_service_1.schoolAdminService.bulkImportStudents(schoolId, req.body);
+            return (0, response_1.successResponse)(res, result, `Pushed ${result.importedCount} student(s) successfully`, 201);
+        }
+        catch (err) {
+            return (0, response_1.errorResponse)(res, err.message || 'Failed to import students CSV', 400);
         }
     }
 }

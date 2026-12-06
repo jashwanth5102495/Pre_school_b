@@ -55,6 +55,15 @@ export class SchoolAdminController {
     }
   }
 
+  async bulkImportStudents(req: Request, res: Response) {
+    try {
+      const result = await schoolAdminService.bulkImportStudents(req.tenantId!, req.body);
+      return successResponse(res, result, `Imported ${result.importedCount} student(s) successfully`, 201);
+    } catch (error: any) {
+      return errorResponse(res, error.message || 'Failed to import students', 400);
+    }
+  }
+
   async updateStudent(req: Request, res: Response) {
     try {
       const studentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;

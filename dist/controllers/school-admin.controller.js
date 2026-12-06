@@ -54,6 +54,15 @@ class SchoolAdminController {
             return (0, response_1.errorResponse)(res, error.message || 'Failed to enroll student', 400);
         }
     }
+    async bulkImportStudents(req, res) {
+        try {
+            const result = await school_admin_service_1.schoolAdminService.bulkImportStudents(req.tenantId, req.body);
+            return (0, response_1.successResponse)(res, result, `Imported ${result.importedCount} student(s) successfully`, 201);
+        }
+        catch (error) {
+            return (0, response_1.errorResponse)(res, error.message || 'Failed to import students', 400);
+        }
+    }
     async updateStudent(req, res) {
         try {
             const studentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;

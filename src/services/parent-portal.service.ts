@@ -10,6 +10,7 @@ export async function ensureParentAccountForStudent(
   schoolId: string,
   student: {
     id: string;
+    studentCode?: string;
     parentName?: string | null;
     parentEmail?: string | null;
     parentPhone?: string | null;
@@ -20,10 +21,6 @@ export async function ensureParentAccountForStudent(
   const cleanEmail = (student.parentEmail || '').trim().toLowerCase();
   const cleanPhone = (student.parentPhone || '').trim();
   const normalizedDigits = normalizePhone(cleanPhone);
-
-  if (!cleanEmail && !normalizedDigits) {
-    return null;
-  }
 
   // 1. Check if a parent SchoolUser already exists in this school
   let parentUser = null;
@@ -53,19 +50,30 @@ export async function ensureParentAccountForStudent(
       }) || null;
   }
 
+  const fallbackEmail = `${(student.studentCode || student.id.slice(0, 6)).toLowerCase()}@parent.smartedu.local`;
+  if (!parentUser && !cleanEmail && !normalizedDigits) {
+    parentUser = await prisma.schoolUser.findFirst({
+      where: { schoolId, email: fallbackEmail },
+    });
+  }
+
   let generatedCredentials: {
     loginId: string;
     email: string;
     phone?: string;
     password: string;
+    isNewAccount: boolean;
   } | null = null;
 
   if (!parentUser) {
-    const rawPassword = customPassword?.trim() || 'Parent@2026!';
+    const rawPassword =
+      customPassword?.trim() || `Par@${Math.floor(1000 + Math.random() * 9000)}`;
     const passwordHash = await bcrypt.hash(rawPassword, 12);
     const derivedEmail =
       cleanEmail ||
-      `parent.${normalizedDigits.replace(/\D/g, '') || student.id.slice(0, 6)}@parent.smartedu.local`;
+      (normalizedDigits
+        ? `parent.${normalizedDigits.replace(/\D/g, '') || student.id.slice(0, 6)}@parent.smartedu.local`
+        : fallbackEmail);
 
     parentUser = await prisma.schoolUser.create({
       data: {
@@ -84,6 +92,22 @@ export async function ensureParentAccountForStudent(
       email: derivedEmail,
       phone: cleanPhone || undefined,
       password: rawPassword,
+      isNewAccount: true,
+    };
+  } else if (parentUser.role === SchoolRole.PARENT) {
+    if (customPassword?.trim()) {
+      const passwordHash = await bcrypt.hash(customPassword.trim(), 12);
+      await prisma.schoolUser.update({
+        where: { id: parentUser.id },
+        data: { passwordHash },
+      });
+    }
+    generatedCredentials = {
+      loginId: parentUser.phone || parentUser.email,
+      email: parentUser.email,
+      phone: parentUser.phone || undefined,
+      password: customPassword?.trim() || '(Existing parent password)',
+      isNewAccount: false,
     };
   }
 

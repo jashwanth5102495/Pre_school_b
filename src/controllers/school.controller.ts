@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { schoolService } from '../services/school.service';
+import { schoolAdminService } from '../services/school-admin.service';
 import { successResponse, paginatedResponse, errorResponse } from '../utils/response';
 import { createSchoolSchema, updateSchoolSchema, updateSchoolStatusSchema } from '../validators/school.validator';
 
@@ -123,6 +124,36 @@ export class SchoolController {
       return successResponse(res, result, 'School successfully deleted');
     } catch (err: any) {
       return errorResponse(res, err.message, 400, 'DELETE_FAILED');
+    }
+  }
+
+  async getSchoolClasses(req: Request, res: Response) {
+    try {
+      const schoolId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const classes = await schoolAdminService.getClasses(schoolId);
+      return successResponse(res, classes, 'School classes fetched successfully');
+    } catch (err: any) {
+      return errorResponse(res, err.message || 'Failed to load classes', 400);
+    }
+  }
+
+  async addSchoolStudent(req: Request, res: Response) {
+    try {
+      const schoolId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const student = await schoolAdminService.createStudent(schoolId, req.body);
+      return successResponse(res, student, 'Student added to school successfully', 201);
+    } catch (err: any) {
+      return errorResponse(res, err.message || 'Failed to add student', 400);
+    }
+  }
+
+  async bulkPushSchoolStudents(req: Request, res: Response) {
+    try {
+      const schoolId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const result = await schoolAdminService.bulkImportStudents(schoolId, req.body);
+      return successResponse(res, result, `Pushed ${result.importedCount} student(s) successfully`, 201);
+    } catch (err: any) {
+      return errorResponse(res, err.message || 'Failed to import students CSV', 400);
     }
   }
 }
