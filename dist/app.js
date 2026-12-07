@@ -27,6 +27,7 @@ const office_admin_routes_1 = __importDefault(require("./routes/office-admin.rou
 const teacher_portal_routes_1 = __importDefault(require("./routes/teacher-portal.routes"));
 const parent_portal_routes_1 = __importDefault(require("./routes/parent-portal.routes"));
 const hierarchy_routes_1 = __importDefault(require("./routes/hierarchy.routes"));
+const ota_routes_1 = __importDefault(require("./routes/ota.routes"));
 const app = (0, express_1.default)();
 // Trust reverse proxy (Cloudflare, Railway, Render, Vercel, Docker, Nginx)
 // Essential for rate-limiting, secure cookies, and accurate client IP logging
@@ -119,6 +120,8 @@ app.use('/api/v1/school/teacher', teacher_portal_routes_1.default);
 app.use('/api/v1/school/parent', parent_portal_routes_1.default);
 // Mount Hierarchy Tree API Routes (Synchronized across all roles)
 app.use('/api/v1/hierarchy', hierarchy_routes_1.default);
+// Mount Self-Hosted Expo OTA Updates Protocol Routes
+app.use('/api/v1/ota', ota_routes_1.default);
 // Direct Android Teacher APK Download Endpoint
 app.get('/api/v1/download/apk', (req, res) => {
     const apkCandidatePaths = [

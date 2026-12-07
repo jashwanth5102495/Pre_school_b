@@ -23,6 +23,7 @@ import officeAdminRoutes from './routes/office-admin.routes';
 import teacherPortalRoutes from './routes/teacher-portal.routes';
 import parentPortalRoutes from './routes/parent-portal.routes';
 import hierarchyRoutes from './routes/hierarchy.routes';
+import otaRoutes from './routes/ota.routes';
 
 const app = express();
 
@@ -131,6 +132,9 @@ app.use('/api/v1/school/parent', parentPortalRoutes);
 
 // Mount Hierarchy Tree API Routes (Synchronized across all roles)
 app.use('/api/v1/hierarchy', hierarchyRoutes);
+
+// Mount Self-Hosted Expo OTA Updates Protocol Routes
+app.use('/api/v1/ota', otaRoutes);
 
 // Direct Android Teacher APK Download Endpoint
 app.get('/api/v1/download/apk', (req, res) => {
